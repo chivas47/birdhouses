@@ -704,3 +704,25 @@ details.table-toggle summary {
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
+
+/* ---------------- number name, hole size, tree ---------------- */
+.choice-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.choice.choice-center { justify-content: center; text-align: center; font-size: 1.1rem; }
+.step-btn.step-btn-sm { width: 52px; font-size: 1.05rem; font-weight: 700; }
+.step-btn:disabled { opacity: .35; cursor: default; }
+.name-chooser .yr { font-size: 2.2rem; }
+.own-name { margin-top: 14px; }
+.own-name summary {
+  cursor: pointer; color: var(--ink-2); font-size: .95rem;
+  min-height: 48px; display: flex; align-items: center;
+}
+.own-name .input { margin-top: 6px; }
+.name-preview {
+  margin: 16px 0 0; padding: 12px 14px; border-radius: var(--radius);
+  background: var(--brand-soft); color: var(--brand-text); font-weight: 700; font-size: 1.1rem;
+}
+.badge-hole { background: var(--surface); color: var(--ink); border: 2px solid var(--line); }
+.chip[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-text); font-weight: 700; }
+.hole-filter { margin: 0 0 10px; width: 100%; }
+.date-chooser .input { margin-top: 10px; }
+.date-shown { margin: 8px 0 0; font-weight: 700; color: var(--ink-2); }

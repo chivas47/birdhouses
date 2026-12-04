@@ -8,6 +8,28 @@
 
   var KEY = 'birdhouses.v1';
   var CONDITIONS = ['good', 'repair', 'broken', 'unknown'];
+  /* entrance-hole sizes, in millimetres. The boxes are mostly built in two
+     sizes, and several boxes can share a number, so the hole tells them apart.
+     '' means "not known". */
+  var HOLES = ['30', '40'];
+  /* tree kinds to tap on, instead of typing one in */
+  var TREES = ['oak', 'beech', 'pine', 'spruce', 'birch', 'lime', 'maple',
+               'apple', 'cherry', 'pear', 'walnut', 'wall', 'other'];
+
+  function cleanHole(v) {
+    v = String(v == null ? '' : v).replace(/[^0-9]/g, '');
+    return v;
+  }
+
+  /* boxes written down before the hole size had its own place had it put
+     in the notes ("30 mm", "40er Loch" …). Pick it up once, if the notes
+     name exactly one of the two sizes; the notes themselves stay as they are. */
+  function holeFromNotes(notes) {
+    var found = {};
+    String(notes || '').replace(/(^|[^0-9])(30|40)(?![0-9])/g, function (m, a, n) { found[n] = true; return m; });
+    var k = Object.keys(found);
+    return k.length === 1 ? k[0] : '';
+  }
 
   var empty = function () {
     return {
@@ -35,6 +57,11 @@
         data = Object.assign(empty(), parsed);
         data.settings = Object.assign(empty().settings, parsed.settings || {});
         if (!Array.isArray(data.gallery)) data.gallery = [];
+        var changed = false;
+        data.houses.forEach(function (h) {
+          if (h.hole === undefined) { h.hole = holeFromNotes(h.notes); changed = true; }
+        });
+        if (changed) save();
       }
     } catch (e) { data = empty(); }
     return data;
@@ -67,6 +94,7 @@
       lat: +o.lat,
       lng: +o.lng,
       tree: (o.tree || '').trim(),
+      hole: cleanHole(o.hole),
       condition: CONDITIONS.indexOf(o.condition) >= 0 ? o.condition : 'unknown',
       placedOn: o.placedOn || todayISO(),
       notes: (o.notes || '').trim(),
@@ -300,13 +328,14 @@
       gallery: Array.isArray(obj.gallery) ? obj.gallery : [],
       settings: Object.assign(empty().settings, obj.settings || {})
     });
+    data.houses.forEach(function (h) { if (h.hole === undefined) h.hole = holeFromNotes(h.notes); });
     save();
   }
 
   function clearAll() { data = empty(); save(); }
 
   global.Store = {
-    CONDITIONS: CONDITIONS,
+    CONDITIONS: CONDITIONS, HOLES: HOLES, TREES: TREES, cleanHole: cleanHole,
     get data() { return data; },
     get settings() { return data.settings; },
     get saveFailed() { return saveFailed; },

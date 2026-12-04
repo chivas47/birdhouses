@@ -65,6 +65,7 @@
   <section class="view" id="view-houses" aria-label="Meine Nistkästen">
     <div class="pad">
       <div class="list-tools">
+        <div class="chip-row hole-filter" id="holeFilter" hidden></div>
         <label class="field-inline">
           <span class="label-sm" data-i18n="list.sortBy">Sortieren nach</span>
           <select id="sortBy" class="select">
@@ -124,19 +125,23 @@
       <!-- step 3: details -->
       <div class="wiz-step" data-step="3" hidden>
         <div class="pad">
-          <h2 class="q" data-i18n="wiz.q3">3. Geben Sie ihm einen Namen</h2>
-          <p class="q-help" data-i18n="wiz.q3help">Etwas, das Sie wiedererkennen, zum Beispiel „Große Eiche am Tor“.</p>
-          <input type="text" id="wizName" class="input input-big" autocomplete="off" data-i18n-ph="wiz.namePlaceholder" placeholder="Große Eiche am Tor">
-          <div class="chip-row" id="wizNameSuggestions"></div>
+          <h2 class="q" data-i18n="wiz.q3">3. Welche Nummer hat der Nistkasten?</h2>
+          <p class="q-help" data-i18n="wiz.q3help">Tippen Sie auf − oder +, bis die richtige Nummer dasteht.</p>
+          <div id="wizNameBox"></div>
+
+          <h3 class="q-sub" data-i18n="hole.q">Wie groß ist das Einflugloch?</h3>
+          <div id="wizHole"></div>
+
+          <p class="name-preview" id="wizPreview" aria-live="polite"></p>
 
           <h3 class="q-sub" data-i18n="wiz.treeKind">An welchem Baum hängt er?</h3>
-          <input type="text" id="wizTree" class="input" autocomplete="off" data-i18n-ph="wiz.treeKindPlaceholder" placeholder="Eiche, Kiefer, Apfelbaum …">
+          <div id="wizTree"></div>
 
           <h3 class="q-sub" data-i18n="wiz.condition">Wie ist der Nistkasten gerade in Schuss?</h3>
           <div id="wizCondition"></div>
 
           <h3 class="q-sub" data-i18n="wiz.putUp">Wann haben Sie ihn aufgehängt?</h3>
-          <input type="date" id="wizDate" class="input">
+          <div id="wizDate"></div>
         </div>
       </div>
 
