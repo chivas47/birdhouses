@@ -119,6 +119,147 @@
     });
   }
 
+  /* ---------------- names, hole sizes, trees ----------------
+     Nothing here needs typing: the name is a number picked with − / +,
+     the hole size and the tree are tapped. Writing a name of one's own
+     is still there, folded away, for anyone who wants it. */
+
+  function numberName(n) { return t('wiz.suggest', { n: n }); }
+
+  /* "Nistkasten 7" → { number: 7, custom: '' }; anything else is a name of its own */
+  function splitName(name) {
+    name = (name || '').trim();
+    var m = name.match(/(\d+)\s*$/);
+    var n = m ? +m[1] : 0;
+    if (n && name === numberName(n)) return { number: n, custom: '' };
+    return { number: n || 1, custom: name };
+  }
+
+  function draftName(d) { return (d.custom || '').trim() || numberName(d.number); }
+
+  function nextNumber() {
+    var max = 0;
+    Store.data.houses.forEach(function (h) {
+      var m = (h.name || '').match(/(\d+)\s*$/);
+      if (m) max = Math.max(max, +m[1]);
+    });
+    return max + 1;
+  }
+
+  function holeLabel(v) { return v ? t('hole.size', { n: v }) : ''; }
+
+  /* what is shown wherever a bird house is named: the hole size goes with
+     the name, because several boxes can have the same number */
+  function houseLabel(h) {
+    if (!h) return '';
+    var n = h.name || '—';
+    return h.hole ? n + ' · ' + holeLabel(h.hole) : n;
+  }
+
+  function treeLabel(v) {
+    if (!v) return '';
+    return Store.TREES.indexOf(v) >= 0 ? t('tree.' + v) : v;
+  }
+
+  function stepper(value, min, max, onChange, bigStep) {
+    var wrap = el('div', 'year-picker');
+    var current = value;
+    var yr = el('div', 'yr', String(value));
+    var btns = [];
+    function mk(delta, label) {
+      var b = el('button', 'step-btn' + (Math.abs(delta) > 1 ? ' step-btn-sm' : ''), label);
+      b.type = 'button';
+      b.setAttribute('aria-label', (delta > 0 ? '+' : '−') + Math.abs(delta));
+      b.addEventListener('click', function () { set(current + delta); });
+      btns.push({ b: b, d: delta });
+      return b;
+    }
+    function sync() {
+      yr.textContent = String(current);
+      btns.forEach(function (x) { x.b.disabled = x.d < 0 ? current <= min : current >= max; });
+    }
+    function set(v) {
+      current = Math.min(max, Math.max(min, v));
+      sync();
+      onChange(current);
+    }
+    if (bigStep) wrap.appendChild(mk(-bigStep, '−' + bigStep));
+    wrap.appendChild(mk(-1, '−'));
+    wrap.appendChild(yr);
+    wrap.appendChild(mk(1, '+'));
+    if (bigStep) wrap.appendChild(mk(bigStep, '+' + bigStep));
+    sync();
+    wrap.setValue = function (v) { current = v; sync(); };
+    return wrap;
+  }
+
+  /* d: { number, custom } — onChange runs after every tap or keystroke */
+  function nameChooser(d, onChange) {
+    var box = el('div', 'name-chooser');
+    var st = stepper(d.number, 1, 999, function (n) {
+      d.number = n;
+      /* picking a number means: use the number, not the written name */
+      d.custom = ''; input.value = '';
+      onChange();
+    }, 10);
+    box.appendChild(st);
+
+    var det = el('details', 'own-name');
+    det.appendChild(el('summary', null, t('name.ownToggle')));
+    var input = el('input', 'input');
+    input.type = 'text';
+    input.autocomplete = 'off';
+    input.value = d.custom || '';
+    input.placeholder = t('wiz.namePlaceholder');
+    input.setAttribute('aria-label', t('house.name'));
+    input.addEventListener('input', function () { d.custom = this.value; onChange(); });
+    det.appendChild(input);
+    if (d.custom) det.open = true;
+    box.appendChild(det);
+    return box;
+  }
+
+  function holeChoices(current, onPick) {
+    var grid = el('div', 'choice-grid cols-3');
+    Store.HOLES.concat(['']).forEach(function (v) {
+      var b = el('button', 'choice choice-center');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String((current || '') === v));
+      b.appendChild(el('span', null, v ? holeLabel(v) : t('hole.unknown')));
+      b.addEventListener('click', function () { pressOnly(grid, b); onPick(v); });
+      grid.appendChild(b);
+    });
+    return grid;
+  }
+
+  function treeChoices(current, onPick) {
+    var grid = el('div', 'choice-grid cols-2');
+    var list = Store.TREES.slice();
+    /* a tree typed in before ("Eiche") is matched to its button where it can be */
+    var lc = (current || '').trim().toLowerCase();
+    list.forEach(function (k) { if (lc && t('tree.' + k).toLowerCase() === lc) current = k; });
+    /* one that cannot keeps its own button, so it is not lost */
+    if (current && list.indexOf(current) < 0) list.unshift(current);
+    list.forEach(function (v) {
+      var b = el('button', 'choice');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(current === v));
+      b.appendChild(el('span', null, treeLabel(v)));
+      b.appendChild(el('span', 'tick', '✓'));
+      b.addEventListener('click', function () {
+        /* tapping the chosen one again clears it */
+        if (b.getAttribute('aria-pressed') === 'true') { b.setAttribute('aria-pressed', 'false'); onPick(''); return; }
+        pressOnly(grid, b); onPick(v);
+      });
+      grid.appendChild(b);
+    });
+    return grid;
+  }
+
+  function namePreview(node, d) {
+    node.textContent = t('name.preview', { name: houseLabel({ name: draftName(d), hole: d.hole }) });
+  }
+
   var CAMERA_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9Zm3 5.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Zm0 2a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/></svg>';
   var ALBUM_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 17V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2Zm-9.6-3.7 1.9 2.5 2.8-3.5 3.4 4.4H8.1l3.3-3.4ZM3 7v12a2 2 0 0 0 2 2h12v-2H5V7H3Z"/></svg>';
 
@@ -230,9 +371,9 @@
       var b = el('button', 'pin is-' + TONE[h.condition]);
       b.type = 'button';
       b.innerHTML = pinSVG();
-      var lab = el('span', 'pin-label', h.name || '—');
+      var lab = el('span', 'pin-label', houseLabel(h));
       b.appendChild(lab);
-      b.setAttribute('aria-label', h.name || '');
+      b.setAttribute('aria-label', houseLabel(h));
       b.addEventListener('click', function (e) { e.stopPropagation(); openHouse(h.id); });
       mainMap.addMarker({ el: b, lat: h.lat, lng: h.lng });
     });
@@ -300,7 +441,7 @@
     card.appendChild(houseThumb(h));
 
     var body = el('div', 'card-body');
-    body.appendChild(el('h3', 'card-title', h.name || '—'));
+    body.appendChild(el('h3', 'card-title', houseLabel(h)));
 
     var sights = Store.sightingsFor(h.id);
     var thisYear = new Date().getFullYear();
@@ -314,12 +455,13 @@
       meta.appendChild(document.createTextNode(thisYear + ': '));
       meta.appendChild(el('strong', null, list.slice(0, 2).join(', ') + (list.length > 2 ? ' +' + (list.length - 2) : '')));
     } else {
-      meta.textContent = h.tree || t('house.noBirds');
+      meta.textContent = treeLabel(h.tree) || t('house.noBirds');
     }
     body.appendChild(meta);
 
     var row = el('div', 'badge-row');
     row.appendChild(conditionBadge(h.condition));
+    if (h.hole) row.appendChild(el('span', 'badge badge-hole', holeLabel(h.hole)));
     body.appendChild(row);
 
     card.appendChild(body);
@@ -330,13 +472,17 @@
   function renderHouseList() {
     var box = $('#houseList');
     box.innerHTML = '';
-    var list = Store.data.houses.slice();
+    renderHoleFilter();
+    var list = Store.data.houses.filter(function (h) { return !listHole || h.hole === listHole; });
     var mode = $('#sortBy').value;
     if (mode === 'recent') list.sort(function (a, b) { return b.createdAt - a.createdAt; });
     else if (mode === 'condition') {
       var rank = { broken: 0, repair: 1, unknown: 2, good: 3 };
       list.sort(function (a, b) { return (rank[a.condition] - rank[b.condition]) || a.name.localeCompare(b.name); });
-    } else list.sort(function (a, b) { return (a.name || '').localeCompare(b.name || '', I18N.locale()); });
+    } else list.sort(function (a, b) {
+      return (a.name || '').localeCompare(b.name || '', I18N.locale(), { numeric: true }) ||
+        (a.hole || '').localeCompare(b.hole || '');
+    });
 
     if (!list.length) {
       var e = el('div', 'empty');
@@ -350,6 +496,23 @@
   }
   $('#sortBy').addEventListener('change', renderHouseList);
 
+  /* "all / 30 mm / 40 mm" — only shown once some box has a hole size */
+  var listHole = '';
+  function renderHoleFilter() {
+    var row = $('#holeFilter');
+    var any = Store.data.houses.some(function (h) { return h.hole; });
+    row.hidden = !any;
+    row.innerHTML = '';
+    if (!any) { listHole = ''; return; }
+    [''].concat(Store.HOLES).forEach(function (v) {
+      var c = el('button', 'chip', v ? holeLabel(v) : t('hole.all'));
+      c.type = 'button';
+      c.setAttribute('aria-pressed', String(listHole === v));
+      c.addEventListener('click', function () { listHole = v; renderHouseList(); });
+      row.appendChild(c);
+    });
+  }
+
   /* =========================================================
      ADD WIZARD
      ========================================================= */
@@ -357,7 +520,7 @@
   var wiz = null, pickMap = null, wizStartCenter = null, wizStartZoom = null;
 
   function blankWiz() {
-    return { step: 1, photos: [], name: '', tree: '', condition: 'good', date: Store.todayISO(), houseId: null };
+    return { step: 1, photos: [], number: nextNumber(), custom: '', hole: '', tree: '', condition: 'good', date: Store.todayISO(), houseId: null };
   }
 
   function startWizard() {
@@ -366,9 +529,7 @@
     if (wizStartCenter) { pickMap.setView(wizStartCenter, wizStartZoom || 17); wizStartCenter = null; }
     renderWizCondition();
     renderWizPhotos();
-    renderNameSuggestions();
-    $('#wizName').value = wiz.name;
-    $('#wizTree').value = wiz.tree;
+    renderWizDetails();
     $('#wizDate').value = wiz.date;
     setWizStep(wiz.step);
   }
@@ -423,21 +584,16 @@
     return grid;
   }
 
-  function renderNameSuggestions() {
-    var box = $('#wizNameSuggestions');
-    box.innerHTML = '';
-    var used = {};
-    Store.data.houses.forEach(function (h) { if (h.tree) used[h.tree] = true; });
-    var base = Object.keys(used).slice(0, 4);
-    var n = Store.data.houses.length + 1;
-    var suggestions = [t('wiz.suggest', { n: n })];
-    base.forEach(function (b) { suggestions.push(b + ' ' + n); });
-    suggestions.slice(0, 4).forEach(function (s) {
-      var c = el('button', 'chip', s);
-      c.type = 'button';
-      c.addEventListener('click', function () { $('#wizName').value = s; wiz.name = s; });
-      box.appendChild(c);
-    });
+  function renderWizDetails() {
+    var preview = $('#wizPreview');
+    function upd() { namePreview(preview, wiz); }
+    $('#wizNameBox').innerHTML = '';
+    $('#wizNameBox').appendChild(nameChooser(wiz, upd));
+    $('#wizHole').innerHTML = '';
+    $('#wizHole').appendChild(holeChoices(wiz.hole, function (v) { wiz.hole = v; upd(); }));
+    $('#wizTree').innerHTML = '';
+    $('#wizTree').appendChild(treeChoices(wiz.tree, function (v) { wiz.tree = v; }));
+    upd();
   }
 
   function renderWizPhotos() {
@@ -487,8 +643,6 @@
   $('#wizPhotoInput').addEventListener('change', function () {
     handlePhotoInput(this, function (id) { wiz.photos.push(id); renderWizPhotos(); setWizStep(wiz.step); });
   });
-  $('#wizName').addEventListener('input', function () { wiz.name = this.value; });
-  $('#wizTree').addEventListener('input', function () { wiz.tree = this.value; });
   $('#wizDate').addEventListener('change', function () { wiz.date = this.value; });
 
   $('#btnPickLocate').addEventListener('click', function () { locateInto(ensurePickMap(), null); });
@@ -505,17 +659,15 @@
     }
     if (wiz.step === 2) { setWizStep(3); return; }
     if (wiz.step === 3) {
-      var name = $('#wizName').value.trim();
-      if (!name) { toast(t('wiz.needName')); $('#wizName').focus(); return; }
       var h = Store.addHouse({
-        name: name, lat: wiz.lat, lng: wiz.lng, tree: $('#wizTree').value,
+        name: draftName(wiz), hole: wiz.hole, lat: wiz.lat, lng: wiz.lng, tree: wiz.tree,
         condition: wiz.condition, placedOn: $('#wizDate').value, photos: wiz.photos
       });
       wiz.houseId = h.id;
       Store.detachFromGallery(wiz.photos);
       updateGalleryBadge();
       if (Store.saveFailed) toast(t('toast.storageFull'));
-      $('#wizDoneName').textContent = t('wiz.savedAs', { name: h.name });
+      $('#wizDoneName').textContent = t('wiz.savedAs', { name: houseLabel(h) });
       setWizStep(4);
       refreshMarkers();
       if (mainMap) mainMap.setView({ lat: h.lat, lng: h.lng }, Math.max(mainMap.getZoom(), 17));
@@ -658,7 +810,7 @@
     var wrap = el('div', 'gal-house');
     var head = el('button', 'gal-house-head');
     head.type = 'button';
-    head.appendChild(el('span', 'gal-house-name', h.name || '—'));
+    head.appendChild(el('span', 'gal-house-name', houseLabel(h)));
     head.appendChild(el('span', 'gal-house-count', photoCountLabel(h.photos.length)));
     var chev = el('span', 'gal-chev', '›');
     chev.setAttribute('aria-hidden', 'true');
@@ -701,13 +853,13 @@
         card.type = 'button';
         card.appendChild(houseThumb(h));
         var body = el('div', 'card-body');
-        body.appendChild(el('h3', 'card-title', h.name || '—'));
-        body.appendChild(el('p', 'card-meta', h.tree || photoCountLabel((h.photos || []).length)));
+        body.appendChild(el('h3', 'card-title', houseLabel(h)));
+        body.appendChild(el('p', 'card-meta', treeLabel(h.tree) || photoCountLabel((h.photos || []).length)));
         card.appendChild(body);
         card.addEventListener('click', function () {
           Store.assignPhoto(pid, h.id);
           popScreen();
-          toast(Store.saveFailed ? t('toast.storageFull') : t('gallery.addedTo', { name: h.name }));
+          toast(Store.saveFailed ? t('toast.storageFull') : t('gallery.addedTo', { name: houseLabel(h) }));
           renderGallery();
           renderHouseList();
         });
@@ -746,7 +898,7 @@
 
   function openHouse(id) {
     pushScreen({
-      title: function () { var h = Store.house(id); return h ? h.name : ''; },
+      title: function () { var h = Store.house(id); return houseLabel(h); },
       build: function () { return buildHouseScreen(id); }
     });
   }
@@ -875,7 +1027,8 @@
     var facts = el('section', 'section');
     facts.appendChild(el('h3', 'section-title', t('house.details')));
     var panel = el('dl', 'panel');
-    kvRow(panel, t('house.tree'), h.tree || '—');
+    kvRow(panel, t('house.hole'), h.hole ? holeLabel(h.hole) : t('hole.unknown'));
+    kvRow(panel, t('house.tree'), treeLabel(h.tree) || '—');
     kvRow(panel, t('house.placed'), fmtDate(h.placedOn));
     facts.appendChild(panel);
     if (h.notes) {
@@ -906,7 +1059,7 @@
     var delBtn = el('button', 'btn btn-big btn-danger', t('house.deleteHouse'));
     delBtn.type = 'button';
     delBtn.addEventListener('click', function () {
-      confirmAsk(t('house.confirmDelete', { name: h.name })).then(function (ok) {
+      confirmAsk(t('house.confirmDelete', { name: houseLabel(h) })).then(function (ok) {
         if (!ok) return;
         var photoIds = Store.removeHouse(h.id);
         Photos.removeMany(photoIds);
@@ -1335,7 +1488,8 @@
     if (!h) return;
     /* the draft lives out here, so nipping into "Where is it?" and coming
        back does not throw away what was typed */
-    var draft = { name: h.name, tree: h.tree, condition: h.condition, placedOn: h.placedOn, notes: h.notes };
+    var sn = splitName(h.name);
+    var draft = { number: sn.number, custom: sn.custom, hole: h.hole || '', tree: h.tree, condition: h.condition, placedOn: h.placedOn, notes: h.notes };
     pushScreen({ title: t('house.editTitle'), build: function () { return buildEditHouse(id, draft); } });
   }
 
@@ -1351,15 +1505,19 @@
       return f;
     }
 
-    var name = el('input', 'input input-big');
-    name.type = 'text'; name.value = d.name;
-    name.addEventListener('input', function () { d.name = this.value; });
-    box.appendChild(field('house.name', name));
+    var preview = el('p', 'name-preview');
+    function upd() { namePreview(preview, d); }
 
-    var tree = el('input', 'input');
-    tree.type = 'text'; tree.value = d.tree;
-    tree.addEventListener('input', function () { d.tree = this.value; });
-    box.appendChild(field('house.tree', tree));
+    box.appendChild(el('h3', 'q-sub', t('name.number')));
+    box.appendChild(nameChooser(d, upd));
+
+    box.appendChild(el('h3', 'q-sub', t('hole.q')));
+    box.appendChild(holeChoices(d.hole, function (v) { d.hole = v; upd(); }));
+    box.appendChild(preview);
+    upd();
+
+    box.appendChild(el('h3', 'q-sub', t('wiz.treeKind')));
+    box.appendChild(treeChoices(d.tree, function (v) { d.tree = v; }));
 
     var placed = el('input', 'input');
     placed.type = 'date'; placed.value = d.placedOn;
@@ -1379,8 +1537,7 @@
     var save = el('button', 'btn btn-big btn-primary', t('common.save'));
     save.type = 'button';
     save.addEventListener('click', function () {
-      if (!d.name.trim()) { toast(t('wiz.needName')); return; }
-      Store.updateHouse(id, { name: d.name.trim(), tree: d.tree.trim(), condition: d.condition, placedOn: d.placedOn, notes: d.notes.trim() });
+      Store.updateHouse(id, { name: draftName(d), hole: Store.cleanHole(d.hole), tree: (d.tree || '').trim(), condition: d.condition, placedOn: d.placedOn, notes: d.notes.trim() });
       refreshMarkers();
       renderHouseList();
       popScreen();
