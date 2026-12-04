@@ -256,6 +256,52 @@
     return grid;
   }
 
+  /* "Today / Yesterday / Another day" — the calendar only opens for the third,
+     and the date field never takes typing */
+  function dateChooser(value, onChange) {
+    var today = Store.todayISO();
+    var y = new Date(); y.setDate(y.getDate() - 1);
+    var yesterday = y.getFullYear() + '-' + (y.getMonth() < 9 ? '0' : '') + (y.getMonth() + 1) + '-' + (y.getDate() < 10 ? '0' : '') + y.getDate();
+    value = value || today;
+
+    var box = el('div', 'date-chooser');
+    var grid = el('div', 'choice-grid cols-3');
+    var input = el('input', 'input');
+    input.type = 'date'; input.max = today; input.value = value;
+    input.setAttribute('aria-label', t('date.other'));
+    input.addEventListener('keydown', function (e) { if (e.key !== 'Tab') e.preventDefault(); });
+    input.addEventListener('click', function () { try { if (input.showPicker) input.showPicker(); } catch (e) {} });
+    input.addEventListener('change', function () { if (this.value) onChange(this.value); });
+    var shown = el('p', 'date-shown');
+
+    function mk(key, iso) {
+      var b = el('button', 'choice choice-center');
+      b.type = 'button';
+      b.appendChild(el('span', null, t(key)));
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', function () {
+        pressOnly(grid, b);
+        if (iso) { input.hidden = true; input.value = iso; onChange(iso); sync(iso); }
+        else { input.hidden = false; try { if (input.showPicker) input.showPicker(); } catch (e) {} }
+      });
+      grid.appendChild(b);
+      return b;
+    }
+    var bT = mk('date.today', today), bY = mk('date.yesterday', yesterday), bO = mk('date.other', null);
+    function sync(v) { shown.textContent = fmtDate(v); }
+    input.addEventListener('change', function () { if (this.value) sync(this.value); });
+
+    var start = value === today ? bT : value === yesterday ? bY : bO;
+    start.setAttribute('aria-pressed', 'true');
+    input.hidden = start !== bO;
+    sync(value);
+
+    box.appendChild(grid);
+    box.appendChild(input);
+    box.appendChild(shown);
+    return box;
+  }
+
   function namePreview(node, d) {
     node.textContent = t('name.preview', { name: houseLabel({ name: draftName(d), hole: d.hole }) });
   }
@@ -530,7 +576,8 @@
     renderWizCondition();
     renderWizPhotos();
     renderWizDetails();
-    $('#wizDate').value = wiz.date;
+    $('#wizDate').innerHTML = '';
+    $('#wizDate').appendChild(dateChooser(wiz.date, function (v) { wiz.date = v; }));
     setWizStep(wiz.step);
   }
 
@@ -643,7 +690,6 @@
   $('#wizPhotoInput').addEventListener('change', function () {
     handlePhotoInput(this, function (id) { wiz.photos.push(id); renderWizPhotos(); setWizStep(wiz.step); });
   });
-  $('#wizDate').addEventListener('change', function () { wiz.date = this.value; });
 
   $('#btnPickLocate').addEventListener('click', function () { locateInto(ensurePickMap(), null); });
   $('#btnPickLocate2').addEventListener('click', function () { locateInto(ensurePickMap(), null); });
@@ -661,7 +707,7 @@
     if (wiz.step === 3) {
       var h = Store.addHouse({
         name: draftName(wiz), hole: wiz.hole, lat: wiz.lat, lng: wiz.lng, tree: wiz.tree,
-        condition: wiz.condition, placedOn: $('#wizDate').value, photos: wiz.photos
+        condition: wiz.condition, placedOn: wiz.date, photos: wiz.photos
       });
       wiz.houseId = h.id;
       Store.detachFromGallery(wiz.photos);
@@ -1451,10 +1497,7 @@
     box.appendChild(kinds);
 
     box.appendChild(el('h3', 'q-sub', t('maint.when')));
-    var date = el('input', 'input');
-    date.type = 'date'; date.value = d.date; date.max = Store.todayISO();
-    date.addEventListener('change', function () { d.date = this.value; });
-    box.appendChild(date);
+    box.appendChild(dateChooser(d.date, function (v) { d.date = v; }));
 
     box.appendChild(el('h3', 'q-sub', t('maint.newCondition')));
     box.appendChild(conditionChoices(d.condition, function (c) { d.condition = c; }));
@@ -1498,13 +1541,6 @@
     var box = frag();
     if (!h) return box;
 
-    function field(labelKey, node) {
-      var f = el('div', 'field');
-      f.appendChild(el('span', 'label-sm', t(labelKey)));
-      f.appendChild(node);
-      return f;
-    }
-
     var preview = el('p', 'name-preview');
     function upd() { namePreview(preview, d); }
 
@@ -1519,10 +1555,8 @@
     box.appendChild(el('h3', 'q-sub', t('wiz.treeKind')));
     box.appendChild(treeChoices(d.tree, function (v) { d.tree = v; }));
 
-    var placed = el('input', 'input');
-    placed.type = 'date'; placed.value = d.placedOn;
-    placed.addEventListener('change', function () { d.placedOn = this.value; });
-    box.appendChild(field('house.placed', placed));
+    box.appendChild(el('h3', 'q-sub', t('house.placed')));
+    box.appendChild(dateChooser(d.placedOn, function (v) { d.placedOn = v; }));
 
     box.appendChild(el('h3', 'q-sub', t('house.condition')));
     box.appendChild(conditionChoices(d.condition, function (c) { d.condition = c; }));
@@ -2004,7 +2038,6 @@
     I18N.set(Store.settings.lang || 'de');
     document.documentElement.setAttribute('data-text', currentTextSize());
     I18N.applyTo(document);
-    $('#wizDate').value = Store.todayISO();
     $('#btnLayer').querySelector('span').textContent =
       (Store.settings.layer === 'satellite') ? t('map.streets') : t('map.satellite');
 
