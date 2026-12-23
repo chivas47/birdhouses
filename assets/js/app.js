@@ -274,12 +274,26 @@
     return h.hole ? n + ' · ' + holeLabel(h.hole) : n;
   }
 
-  function treeLabel(v) {
-    if (!v) return '';
-    return Store.TREES.indexOf(v) >= 0 ? t('tree.' + v) : v;
+  /* Kirsche, Kirschbaum and Kirschenbaum are one tree: all come out as "kirsch" */
+  function treeKey(name) {
+    var s = String(name || '').trim().toLowerCase();
+    var stem = s.replace(/\s*baum$/, '');
+    return (stem && stem !== s ? stem.replace(/en$/, '') : s).replace(/e$/, '');
   }
 
-  /* d: { code, custom } — onChange runs after every tap or keystroke */
+  /* the entry on the list that a typed name means, or '' */
+  function listedTree(v) {
+    if (!v) return '';
+    if (Store.TREES.indexOf(v) >= 0) return v;
+    var k = treeKey(v);
+    return Store.TREES.filter(function (id) { return treeKey(t('tree.' + id)) === k; })[0] || '';
+  }
+
+  function treeLabel(v) {
+    var id = listedTree(v);
+    return id ? t('tree.' + id) : (v || '');
+  }
+
   function nameChooser(d, onChange) {
     var box = el('div', 'name-chooser');
 
@@ -372,22 +386,18 @@
   /* "esche" typed by hand is the Esche on the list; a tree typed for another
      box keeps the spelling it had there */
   function knownTree(name) {
-    var lc = (name || '').trim().toLowerCase();
-    if (!lc) return '';
-    var all = Store.TREES.concat(ownTrees());
-    for (var i = 0; i < all.length; i++) {
-      if (all[i] === name || treeLabel(all[i]).toLowerCase() === lc) return all[i];
-    }
-    return name.trim();
+    name = (name || '').trim();
+    if (!name) return '';
+    var k = treeKey(name);
+    return listedTree(name) || ownTrees().filter(function (v) { return treeKey(v) === k; })[0] || name;
   }
 
-  /* trees he has typed in before, each once */
+  /* trees he has typed in before, each once, and none that is on the list */
   function ownTrees() {
     var seen = {}, out = [];
-    Store.TREES.forEach(function (k) { seen[k] = seen[treeLabel(k).toLowerCase()] = true; });
     Store.data.houses.forEach(function (h) {
-      var v = (h.tree || '').trim(), lc = v.toLowerCase();
-      if (v && !seen[v] && !seen[lc]) { seen[lc] = true; out.push(v); }
+      var v = (h.tree || '').trim(), k = treeKey(v);
+      if (v && !listedTree(v) && !seen[k]) { seen[k] = true; out.push(v); }
     });
     return out;
   }
@@ -1980,7 +1990,7 @@
     var save = el('button', 'btn btn-big btn-primary', t('common.save'));
     save.type = 'button';
     save.addEventListener('click', function () {
-      Store.updateHouse(id, { name: draftName(d), hole: Store.cleanHole(d.hole), tree: (d.tree || '').trim(), condition: d.condition, placedOn: d.placedOn, notes: d.notes.trim() });
+      Store.updateHouse(id, { name: draftName(d), hole: Store.cleanHole(d.hole), tree: knownTree(d.tree) === knownTree(h.tree) ? h.tree : (d.tree || '').trim(), condition: d.condition, placedOn: d.placedOn, notes: d.notes.trim() });
       refreshMarkers();
       renderHouseList();
       popScreen();

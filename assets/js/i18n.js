@@ -78,7 +78,7 @@
       'house.showOnMap': 'Auf der Karte zeigen',
       'hole.q': 'Wie groß ist das Einflugloch?', 'hole.size': 'Ø\u00a0{n}\u00a0mm', 'hole.unknown': 'Weiß ich nicht', 'hole.all': 'Alle',
       'house.hole': 'Einflugloch', 'name.ownToggle': 'Lieber einen eigenen Namen schreiben (freiwillig)', 'name.preview': 'So heißt er: {name}', 'name.number': 'Nummer',
-      'tree.oak': 'Eiche', 'tree.beech': 'Buche', 'tree.pine': 'Kiefer', 'tree.spruce': 'Fichte', 'tree.birch': 'Birke', 'tree.lime': 'Linde', 'tree.maple': 'Ahorn', 'tree.ash': 'Esche', 'tree.apple': 'Apfelbaum', 'tree.cherry': 'Kirschbaum', 'tree.plum': 'Zwetschge', 'tree.pear': 'Birnbaum', 'tree.walnut': 'Walnuss', 'tree.wall': 'Hauswand / Schuppen', 'tree.other': 'Anderer Baum', 'tree.which': 'Wie heißt der Baum?',
+      'tree.oak': 'Eiche', 'tree.beech': 'Buche', 'tree.pine': 'Kiefer', 'tree.spruce': 'Fichte', 'tree.birch': 'Birke', 'tree.lime': 'Linde', 'tree.maple': 'Ahorn', 'tree.ash': 'Esche', 'tree.apple': 'Apfelbaum', 'tree.cherry': 'Kirsche', 'tree.plum': 'Zwetschge', 'tree.pear': 'Birne', 'tree.walnut': 'Walnuss', 'tree.wall': 'Hauswand / Schuppen', 'tree.other': 'Anderer Baum', 'tree.which': 'Wie heißt der Baum?',
       'date.today': 'Heute', 'date.yesterday': 'Gestern', 'date.other': 'Anderer Tag',
       'house.tree': 'Baum', 'house.placed': 'Aufgehängt am',
       'house.lastCheck': 'Zuletzt geputzt oder repariert', 'house.never': 'Noch nie',
