@@ -1,7 +1,7 @@
 /* Service worker: keeps the app usable without internet.
    Map pictures are cached as they are looked at, so places you
    have already visited still show up when you are offline. */
-var VERSION = 'v5';        /* the app's own files */
+var VERSION = 'v6';        /* the app's own files */
 var TILE_VERSION = 'v2';   /* map pictures already saved survive an app update */
 var SHELL = 'birdhouses-shell-' + VERSION;
 var TILES = 'birdhouses-tiles-' + TILE_VERSION;
@@ -16,6 +16,7 @@ var SHELL_FILES = [
   './assets/js/store.js',
   './assets/js/photos.js',
   './assets/js/map.js',
+  './assets/js/press.js',
   './assets/js/app.js',
   './assets/icons/icon.svg',
   './assets/icons/icon-192.png',

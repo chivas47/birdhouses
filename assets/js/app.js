@@ -119,6 +119,97 @@
     });
   }
 
+  /* ---------------- one question at a time ----------------
+     Only the questions answered so far and the one being asked are on the
+     page. Answering slides the next one to the top by itself. `state.q` is
+     the question being asked, kept by the caller so a redraw does not lose it. */
+
+  function makeGuide(blocks, state, onChange) {
+    function sync() {
+      blocks.forEach(function (b, i) {
+        b.hidden = i > state.q;
+        b.classList.toggle('is-current', i === state.q);
+      });
+      if (onChange) onChange(state.q, state.q === blocks.length - 1);
+    }
+    function show(q) {
+      state.q = Math.max(0, Math.min(blocks.length - 1, q));
+      sync();
+      scrollToTop(blocks[state.q]);
+    }
+    sync();
+    return {
+      next: function () { show(state.q + 1); },
+      back: function () { show(state.q - 1); },
+      isLast: function () { return state.q === blocks.length - 1; },
+      /* Question i was answered with a tap. The short wait lets the tick be
+         seen first. Correcting an earlier answer returns to the open question. */
+      answered: function (i) {
+        setTimeout(function () {
+          if (!blocks[i].isConnected || blocks[i].hidden) return;
+          if (i === state.q && i === blocks.length - 1) return;
+          show(Math.max(state.q, i + 1));
+        }, 280);
+      }
+    };
+  }
+
+  function scrollToTop(node) {
+    var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    node.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+  }
+
+  function guideQ(title, help) {
+    var sec = el('section', 'guide-q');
+    sec.appendChild(el('h3', 'q', title));
+    if (help) sec.appendChild(el('p', 'q-help', help));
+    return sec;
+  }
+
+  /* a whole form of such questions, with one green button that says
+     "next" until the last question and "save" on it */
+  function guidedForm(blocks, state, saveLabel, onSave, canLeave) {
+    var box = el('div');
+    blocks.forEach(function (b) { box.appendChild(b); });
+    var bar = el('div', 'sticky-save');
+    var btn = el('button', 'btn btn-big btn-primary');
+    btn.type = 'button';
+    bar.appendChild(btn);
+    box.appendChild(bar);
+    var guide = makeGuide(blocks, state, function (q, last) {
+      btn.textContent = last ? saveLabel : t('common.next');
+    });
+    var saved = false;
+    btn.addEventListener('click', function () {
+      if (saved || (canLeave && !canLeave())) return;
+      if (!guide.isLast()) { guide.next(); return; }
+      saved = true;                    /* a double tap must not save twice */
+      onSave();
+    });
+    box.answered = guide.answered;
+    return box;
+  }
+
+  /* something that is there, but does not have to be read */
+  function fold(title, cls) {
+    var det = el('details', 'fold' + (cls ? ' ' + cls : ''));
+    var sum = el('summary');
+    sum.appendChild(el('span', 'fold-title', title));
+    det.appendChild(sum);
+    return det;
+  }
+
+  function noteField(d) {
+    var det = fold(t('common.addNote'));
+    var notes = el('textarea', 'textarea');
+    notes.value = d.notes;
+    notes.setAttribute('aria-label', t('common.notes'));
+    notes.addEventListener('input', function () { d.notes = this.value; });
+    det.appendChild(notes);
+    det.open = !!d.notes;
+    return det;
+  }
+
   /* ---------------- names, hole sizes, trees ----------------
      Nothing here needs typing: the name is a number picked with − / +,
      the hole size and the tree are tapped. Writing a name of one's own
@@ -258,7 +349,7 @@
 
   /* "Today / Yesterday / Another day" — the calendar only opens for the third,
      and the date field never takes typing */
-  function dateChooser(value, onChange) {
+  function dateChooser(value, onChange, onQuick) {
     var today = Store.todayISO();
     var y = new Date(); y.setDate(y.getDate() - 1);
     var yesterday = y.getFullYear() + '-' + (y.getMonth() < 9 ? '0' : '') + (y.getMonth() + 1) + '-' + (y.getDate() < 10 ? '0' : '') + y.getDate();
@@ -281,7 +372,7 @@
       b.setAttribute('aria-pressed', 'false');
       b.addEventListener('click', function () {
         pressOnly(grid, b);
-        if (iso) { input.hidden = true; input.value = iso; onChange(iso); sync(iso); }
+        if (iso) { input.hidden = true; input.value = iso; onChange(iso); sync(iso); if (onQuick) onQuick(); }
         else { input.hidden = false; try { if (input.showPicker) input.showPicker(); } catch (e) {} }
       });
       grid.appendChild(b);
@@ -342,7 +433,13 @@
     $('#screen').hidden = true;
     try { history.go(-n); } catch (e) { /* ignore */ }
   }
-  function refreshScreen() { if (stack.length) drawScreen(); }
+  /* the same screen again, without losing the place on it */
+  function refreshScreen() {
+    if (!stack.length) return;
+    var y = $('#screen').scrollTop;
+    drawScreen();
+    $('#screen').scrollTop = y;
+  }
   function drawScreen() {
     var top = stack[stack.length - 1];
     $('#screenTitle').textContent = typeof top.title === 'function' ? top.title() : top.title;
@@ -360,6 +457,11 @@
 
   var currentView = 'map';
   function showView(name) {
+    /* a new box starts where the map was being looked at */
+    if (name === 'add' && currentView === 'map' && mainMap && (!wiz || wiz.step === 1 || wiz.step === 4)) {
+      wizStartCenter = mainMap.getCenter();
+      wizStartZoom = Math.max(mainMap.getZoom(), 17);
+    }
     currentView = name;
     $$('.view').forEach(function (v) { v.classList.toggle('is-active', v.id === 'view-' + name); });
     $$('#tabbar .tab').forEach(function (b) {
@@ -424,6 +526,8 @@
       mainMap.addMarker({ el: b, lat: h.lat, lng: h.lng });
     });
     $('#mapEmpty').hidden = Store.data.houses.length > 0;
+    /* once there is a box, "New" at the bottom is enough — one button, not two */
+    $('#btnAddFromMap').hidden = Store.data.houses.length > 0;
   }
 
   function addMeMarker(map, pos) {
@@ -458,11 +562,7 @@
     if (mainMap) $('#mapAttribution').innerHTML = mainMap.attribution();
     if (pickMap) $('#pickAttribution').innerHTML = pickMap.attribution();
   });
-  $('#btnAddFromMap').addEventListener('click', function () {
-    wizStartCenter = mainMap ? mainMap.getCenter() : null;
-    wizStartZoom = mainMap ? Math.max(mainMap.getZoom(), 17) : null;
-    showView('add');
-  });
+  $('#btnAddFromMap').addEventListener('click', function () { showView('add'); });
 
   /* =========================================================
      HOUSE LIST
@@ -507,7 +607,6 @@
 
     var row = el('div', 'badge-row');
     row.appendChild(conditionBadge(h.condition));
-    if (h.hole) row.appendChild(el('span', 'badge badge-hole', holeLabel(h.hole)));
     body.appendChild(row);
 
     card.appendChild(body);
@@ -518,7 +617,10 @@
   function renderHouseList() {
     var box = $('#houseList');
     box.innerHTML = '';
-    renderHoleFilter();
+    /* sorting and filtering only earn their place once the list is long */
+    var many = Store.data.houses.length >= 6;
+    $('#sortField').hidden = !many;
+    renderHoleFilter(many);
     var list = Store.data.houses.filter(function (h) { return !listHole || h.hole === listHole; });
     var mode = $('#sortBy').value;
     if (mode === 'recent') list.sort(function (a, b) { return b.createdAt - a.createdAt; });
@@ -544,9 +646,9 @@
 
   /* "all / 30 mm / 40 mm" — only shown once some box has a hole size */
   var listHole = '';
-  function renderHoleFilter() {
+  function renderHoleFilter(many) {
     var row = $('#holeFilter');
-    var any = Store.data.houses.some(function (h) { return h.hole; });
+    var any = many && Store.data.houses.some(function (h) { return h.hole; });
     row.hidden = !any;
     row.innerHTML = '';
     if (!any) { listHole = ''; return; }
@@ -563,10 +665,11 @@
      ADD WIZARD
      ========================================================= */
 
+  var wizGuide = null;
   var wiz = null, pickMap = null, wizStartCenter = null, wizStartZoom = null;
 
   function blankWiz() {
-    return { step: 1, photos: [], number: nextNumber(), custom: '', hole: '', tree: '', condition: 'good', date: Store.todayISO(), houseId: null };
+    return { step: 1, q: 0, photos: [], number: nextNumber(), custom: '', hole: '', tree: '', condition: 'good', date: Store.todayISO(), houseId: null };
   }
 
   function startWizard() {
@@ -578,6 +681,7 @@
     renderWizDetails();
     $('#wizDate').innerHTML = '';
     $('#wizDate').appendChild(dateChooser(wiz.date, function (v) { wiz.date = v; }));
+    wizGuide = makeGuide($$('#wizard .guide-q'), wiz, wizNextLabel);
     setWizStep(wiz.step);
   }
 
@@ -593,22 +697,27 @@
     return pickMap;
   }
 
+  function wizNextLabel() {
+    $('#wizNext').textContent = wiz.step === 3 ? (wizGuide && !wizGuide.isLast() ? t('common.next') : t('common.save'))
+      : wiz.step === 2 && !wiz.photos.length ? t('common.skip') : t('common.next');
+  }
+
   function setWizStep(n) {
+    if (wiz.step !== n) window.scrollTo(0, 0);
     wiz.step = n;
     $$('.wiz-step').forEach(function (s) { s.hidden = (+s.dataset.step !== n); });
     $$('#wizSteps .dot').forEach(function (d, i) { d.classList.toggle('is-on', i < n); });
     $('#wizNav').hidden = (n === 4);
     $('#wizBack').hidden = (n === 1);
     $('#wizNav').classList.toggle('no-back', n === 1);
-    $('#wizNext').textContent = n === 3 ? t('common.save') : t('common.next');
+    wizNextLabel();
     if (n === 1 && pickMap) pickMap.render();
-    if (n === 2) $('#wizNext').textContent = wiz.photos.length ? t('common.next') : t('common.skip');
   }
 
   function renderWizCondition() {
     var box = $('#wizCondition');
     box.innerHTML = '';
-    box.appendChild(conditionChoices(wiz.condition, function (c) { wiz.condition = c; }));
+    box.appendChild(conditionChoices(wiz.condition, function (c) { wiz.condition = c; wizGuide.answered(3); }));
   }
 
   function conditionChoices(current, onPick) {
@@ -637,9 +746,9 @@
     $('#wizNameBox').innerHTML = '';
     $('#wizNameBox').appendChild(nameChooser(wiz, upd));
     $('#wizHole').innerHTML = '';
-    $('#wizHole').appendChild(holeChoices(wiz.hole, function (v) { wiz.hole = v; upd(); }));
+    $('#wizHole').appendChild(holeChoices(wiz.hole, function (v) { wiz.hole = v; upd(); wizGuide.answered(1); }));
     $('#wizTree').innerHTML = '';
-    $('#wizTree').appendChild(treeChoices(wiz.tree, function (v) { wiz.tree = v; }));
+    $('#wizTree').appendChild(treeChoices(wiz.tree, function (v) { wiz.tree = v; if (v) wizGuide.answered(2); }));
     upd();
   }
 
@@ -694,7 +803,10 @@
   $('#btnPickLocate').addEventListener('click', function () { locateInto(ensurePickMap(), null); });
   $('#btnPickLocate2').addEventListener('click', function () { locateInto(ensurePickMap(), null); });
 
-  $('#wizBack').addEventListener('click', function () { if (wiz.step > 1) setWizStep(wiz.step - 1); });
+  $('#wizBack').addEventListener('click', function () {
+    if (wiz.step === 3 && wiz.q > 0) { wizGuide.back(); return; }
+    if (wiz.step > 1) setWizStep(wiz.step - 1);
+  });
   $('#wizNext').addEventListener('click', function () {
     if (wiz.step === 1) {
       var c = ensurePickMap().getCenter();
@@ -705,6 +817,7 @@
     }
     if (wiz.step === 2) { setWizStep(3); return; }
     if (wiz.step === 3) {
+      if (!wizGuide.isLast()) { wizGuide.next(); return; }
       var h = Store.addHouse({
         name: draftName(wiz), hole: wiz.hole, lat: wiz.lat, lng: wiz.lng, tree: wiz.tree,
         condition: wiz.condition, placedOn: wiz.date, photos: wiz.photos
@@ -779,7 +892,7 @@
     box.innerHTML = '';
     updateGalleryBadge();
 
-    box.appendChild(el('p', 'q-help gal-intro', t('gallery.intro')));
+    if (!Store.data.gallery.length) box.appendChild(el('p', 'q-help gal-intro', t('gallery.intro')));
 
     var actions = el('div', 'gal-actions');
     actions.appendChild(photoPickButton('gallery.take', CAMERA_SVG, true, onGalleryPhoto));
@@ -808,9 +921,8 @@
 
     if (withPhotos.length) {
       withPhotos.sort(function (a, b) { return (a.name || '').localeCompare(b.name || '', I18N.locale()); });
-      var as = el('section', 'section');
-      as.appendChild(el('h3', 'section-title', t('gallery.assigned')));
-      as.appendChild(el('p', 'muted', t('gallery.tapPhoto')));
+      var as = fold(t('gallery.assigned'), 'section');
+      as.open = !waiting.length;      /* sort the waiting ones first */
       withPhotos.forEach(function (h) { as.appendChild(housePhotoGroup(h)); });
       box.appendChild(as);
     }
@@ -949,6 +1061,13 @@
     });
   }
 
+  /* which box has its "more" part open, so a redraw does not shut it */
+  var moreOpenFor = null;
+
+  function birdName(s) { return s.otherName || I18N.speciesName(s.species); }
+
+  /* Three things to see — how it is, who is in it, and three buttons.
+     Everything else is folded away underneath. */
   function buildHouseScreen(id) {
     var h = Store.house(id);
     var box = frag();
@@ -956,89 +1075,60 @@
 
     /* hero photo */
     if (h.photos.length) {
-      var hero = el('img', 'hero-photo');
+      var hero = el('img', 'hero-photo hero-photo-low');
       hero.alt = '';
       Photos.url(h.photos[0]).then(function (u) { if (u) hero.src = u; });
       hero.addEventListener('click', function () { showPhoto(h.photos[0]); });
       box.appendChild(hero);
     }
 
-    /* ---------- 1. how the box is doing, and what has been done to it ---------- */
+    /* ---------- 1. the birds living in it ---------- */
+    var birds = sectionCard('birds', '🐦', t('house.birdSection'));
+    var living = Store.residents(h.id);
+    if (living.length) {
+      birds.body.appendChild(el('h4', 'sub-title sub-title-first', t('house.now')));
+      living.forEach(function (r) { birds.body.appendChild(residentRow(r)); });
+    } else {
+      var seen = {}, thisYear = new Date().getFullYear();
+      Store.sightingsFor(h.id).forEach(function (s) { if (s.year === thisYear) seen[birdName(s)] = true; });
+      var names = Object.keys(seen);
+      birds.body.appendChild(el('p', 'status-what', names.length
+        ? t('house.thisYearBirds', { names: names.join(', ') }) : t('house.nowNone')));
+    }
+    var birdAct = el('div', 'stack');
+    birdAct.appendChild(bigAction('house.addBird', '🐦', function () { openBirdForm(h.id); }));
+    birds.body.appendChild(birdAct);
+    box.appendChild(birds.el);
+
+    /* ---------- 2. how the box is doing ---------- */
     var care = sectionCard('care', '🔧', t('house.careSection'));
     var statusLine = el('div', 'status-line');
     statusLine.appendChild(conditionBadge(h.condition, true));
     care.body.appendChild(statusLine);
     /* needing attention while the box itself is fine means: not seen to for a year */
-    var cond = TONE[h.condition] ? h.condition : 'unknown';
-    var overdue = Store.needsAttention(h) && cond !== 'repair' && cond !== 'broken';
-    /* "nothing to do" next to "not cleaned for over a year" would contradict
-       itself, so an overdue good box is told only the one thing that matters */
-    if (!(overdue && cond === 'good')) {
-      care.body.appendChild(el('p', 'status-what', t('care.' + cond)));
-    }
+    var overdue = Store.needsAttention(h) && h.condition !== 'repair' && h.condition !== 'broken';
     if (overdue) care.body.appendChild(el('p', 'care-note', t('care.overdue')));
-
-    var last = Store.lastMaintenance(h.id);
-    var careFacts = el('dl', 'kv-list');
-    kvRow(careFacts, t('house.lastCheck'), last ? fmtDate(last.date) : t('house.never'));
-    care.body.appendChild(careFacts);
-
     var careAct = el('div', 'stack');
     careAct.appendChild(bigAction('house.addMaint', '🧰', function () { openMaintForm(h.id); }));
     care.body.appendChild(careAct);
-
-    var jobs = Store.maintenanceFor(h.id);
-    if (jobs.length) {
-      care.body.appendChild(el('h4', 'sub-title', t('house.maintHistory')));
-      var mtl = el('div', 'timeline');
-      jobs.forEach(function (m) { mtl.appendChild(maintItem(m, h.id)); });
-      care.body.appendChild(mtl);
-    } else {
-      var noMaint = el('p', 'muted', t('house.noMaint'));
-      noMaint.style.margin = '16px 0 0';
-      care.body.appendChild(noMaint);
-    }
     box.appendChild(care.el);
 
-    /* ---------- 2. the birds living in it ---------- */
-    var birds = sectionCard('birds', '🐦', t('house.birdSection'));
-    var sights = Store.sightingsFor(h.id);
-    var thisYear = new Date().getFullYear();
-    var seen = {};
-    sights.forEach(function (s) {
-      if (s.year === thisYear) seen[s.otherName || I18N.speciesName(s.species)] = true;
+    /* ---------- 3. the past, on a page of its own ---------- */
+    var past = el('div', 'stack');
+    var histBtn = bigAction('house.history', '📖', function () { openHistory(h.id); });
+    histBtn.classList.remove('btn-primary');
+    past.appendChild(histBtn);
+    box.appendChild(past);
+
+    /* ---------- 4. everything else ---------- */
+    var more = fold(t('house.moreInfo'), 'section');
+    more.open = moreOpenFor === h.id;
+    more.addEventListener('toggle', function () {
+      if (!more.isConnected) return;
+      moreOpenFor = more.open ? h.id : null;
     });
-    var seenNames = Object.keys(seen);
-    if (seenNames.length) {
-      birds.body.appendChild(el('p', 'status-what', t('house.thisYearBirds', { names: seenNames.join(', ') })));
-    } else if (!sights.length) {
-      birds.body.appendChild(el('p', 'muted', t('house.noBirds')));
-    }
 
-    var birdAct = el('div', 'stack');
-    birdAct.appendChild(bigAction('house.addBird', '🐦', function () { openBirdForm(h.id); }));
-    birds.body.appendChild(birdAct);
-
-    if (sights.length) {
-      birds.body.appendChild(el('h4', 'sub-title', t('house.birds')));
-      var tl = el('div', 'timeline');
-      var currentYear = null;
-      sights.forEach(function (s) {
-        if (s.year !== currentYear) {
-          currentYear = s.year;
-          var yh = el('h5', 'sub-title', String(currentYear));
-          yh.style.margin = '14px 0 6px';
-          tl.appendChild(yh);
-        }
-        tl.appendChild(sightingItem(s, h.id));
-      });
-      birds.body.appendChild(tl);
-    }
-    box.appendChild(birds.el);
-
-    /* ---------- 3. photos of the tree ---------- */
-    var ps = el('section', 'section');
-    ps.appendChild(el('h3', 'section-title', t('house.photos')));
+    var ps = el('section');
     var strip = el('div', 'photo-strip');
     h.photos.forEach(function (pid) {
       strip.appendChild(photoThumb(pid, function () {
@@ -1067,11 +1157,9 @@
     });
     addLabel.appendChild(addInput);
     ps.appendChild(addLabel);
-    box.appendChild(ps);
+    more.appendChild(ps);
 
-    /* ---------- 4. the plain facts ---------- */
     var facts = el('section', 'section');
-    facts.appendChild(el('h3', 'section-title', t('house.details')));
     var panel = el('dl', 'panel');
     kvRow(panel, t('house.hole'), h.hole ? holeLabel(h.hole) : t('hole.unknown'));
     kvRow(panel, t('house.tree'), treeLabel(h.tree) || '—');
@@ -1083,10 +1171,8 @@
       np.appendChild(el('p', null, h.notes));
       facts.appendChild(np);
     }
-    box.appendChild(facts);
+    more.appendChild(facts);
 
-    /* footer actions */
-    var foot = el('section', 'section');
     var stackEl = el('div', 'stack');
     var mapBtn = el('button', 'btn btn-big', t('house.showOnMap'));
     mapBtn.type = 'button';
@@ -1116,10 +1202,103 @@
       });
     });
     stackEl.appendChild(delBtn);
-    foot.appendChild(stackEl);
-    box.appendChild(foot);
+    more.appendChild(stackEl);
+    box.appendChild(more);
 
     return box;
+  }
+
+  /* one bird that is in the box now, with the button for when it moves out */
+  function residentRow(r) {
+    var row = el('div', 'resident');
+    var ic = el('span', 'resident-icon');
+    ic.innerHTML = birdIconHTML(r.species, 40);
+    row.appendChild(ic);
+    var body = el('div', 'tl-body');
+    body.appendChild(el('p', 'tl-title', birdName(r)));
+    body.appendChild(el('p', 'tl-when', t('house.since', { when: monthName(r.month) + ' ' + r.year })));
+    row.appendChild(body);
+    var b = el('button', 'btn', t('house.gone'));
+    b.type = 'button';
+    b.setAttribute('aria-label', t('house.gone') + ': ' + birdName(r));
+    b.addEventListener('click', function () {
+      confirmAsk(t('house.confirmGone', { name: birdName(r) }), t('house.goneYes')).then(function (ok) {
+        if (!ok) return;
+        Store.markGone(r.ids);
+        refreshScreen();
+        toastSaved();
+      });
+    });
+    row.appendChild(b);
+    return row;
+  }
+
+  /* =========================================================
+     HISTORY — everything that happened to one box, by year
+     ========================================================= */
+
+  function openHistory(id) {
+    pushScreen({ title: t('hist.title'), build: function () { return buildHistory(id); } });
+  }
+
+  function buildHistory(id) {
+    var box = frag();
+    var h = Store.house(id);
+    if (!h) return box;
+    box.appendChild(el('h3', 'q', houseLabel(h)));
+
+    var years = [];
+    Store.historyFor(id).forEach(function (e) {
+      var y = e.date.slice(0, 4);
+      if (!years.length || years[years.length - 1].year !== y) years.push({ year: y, list: [] });
+      years[years.length - 1].list.push(e);
+    });
+    /* the newest year lies open, the older ones wait to be asked for */
+    years.forEach(function (Y, i) {
+      var det = fold(Y.year, 'fold-year');
+      det.open = i === 0;
+      var tl = el('div', 'timeline');
+      Y.list.forEach(function (e) { tl.appendChild(historyItem(e)); });
+      det.appendChild(tl);
+      box.appendChild(det);
+    });
+    return box;
+  }
+
+  function historyItem(e) {
+    if (e.type === 'bird') return sightingItem(e.item);
+    if (e.type === 'maint') return maintItem(e.item);
+    if (e.type === 'gone') {
+      return plainItem(birdIconHTML(e.item.species, 34), t('hist.gone', { name: birdName(e.item) }), fmtDate(e.date), [], 'is-gone');
+    }
+    if (e.type === 'placed') return plainItem('🏠', t('hist.placed'), fmtDate(e.date), []);
+    return plainItem('✏️', t('hist.edited'), fmtDate(e.date), e.item.changes.map(changeText));
+  }
+
+  function plainItem(iconHTML, title, when, lines, cls) {
+    var item = el('div', 'tl-item' + (cls ? ' ' + cls : ''));
+    var ic = el('div', 'tl-icon');
+    ic.innerHTML = iconHTML;
+    item.appendChild(ic);
+    var body = el('div', 'tl-body');
+    body.appendChild(el('p', 'tl-title', title));
+    body.appendChild(el('p', 'tl-when', when));
+    lines.forEach(function (l) { body.appendChild(el('p', 'tl-note', l)); });
+    item.appendChild(body);
+    return item;
+  }
+
+  function changeText(c) {
+    if (c.field === 'place') return t('hist.place');
+    if (c.field === 'photoAdd' || c.field === 'photoDel') return t('hist.' + c.field, { n: c.to });
+    function word(v) {
+      if (c.field === 'hole') return holeLabel(v) || t('hole.unknown');
+      if (c.field === 'tree') return treeLabel(v) || t('hist.empty');
+      if (c.field === 'condition') return t(CONDITION_LABEL[v] || 'cond.unknown');
+      if (c.field === 'placedOn') return fmtDate(v);
+      return v ? '„' + v + '“' : t('hist.empty');
+    }
+    return t('hist.change', { field: t('hist.' + c.field), from: word(c.from), to: word(c.to) });
   }
 
   /* One subject, in its own bordered card with a coloured heading: the
@@ -1156,7 +1335,7 @@
 
   var STATUS_EMOJI = { nesting: '🥚', visiting: '👀', roosting: '🌙' };
 
-  function sightingItem(s, houseId) {
+  function sightingItem(s) {
     var item = el('div', 'tl-item');
     var ic = el('div', 'tl-icon');
     ic.innerHTML = birdIconHTML(s.species, 34);
@@ -1189,6 +1368,9 @@
     var body = el('div', 'tl-body');
     body.appendChild(el('p', 'tl-title', t('maint.' + m.kind)));
     body.appendChild(el('p', 'tl-when', fmtDate(m.date)));
+    if (m.conditionTo && m.conditionFrom !== m.conditionTo) {
+      body.appendChild(el('p', 'tl-note', changeText({ field: 'condition', from: m.conditionFrom, to: m.conditionTo })));
+    }
     if (m.notes) body.appendChild(el('p', 'tl-note', m.notes));
     item.appendChild(body);
     var del = el('button', 'tl-del', '✕');
@@ -1210,7 +1392,7 @@
 
   function openBirdForm(houseId) {
     var now = new Date();
-    var draft = { species: null, otherName: '', month: now.getMonth() + 1, year: now.getFullYear(), status: 'nesting', notes: '' };
+    var draft = { q: 0, species: [], otherName: '', month: now.getMonth() + 1, year: now.getFullYear(), status: 'nesting', notes: '' };
     pushScreen({ title: t('bird.title'), build: function () { return buildBirdForm(houseId, draft); } });
   }
 
@@ -1230,48 +1412,54 @@
   }
 
   function buildBirdForm(houseId, d) {
-    var box = el('div');
 
-    /* ---------- which bird ---------- */
+    /* ---------- which birds — there can be several in one box ---------- */
 
-    box.appendChild(el('h3', 'q', t('bird.which')));
+    var box = guideQ(t('bird.which'), t('bird.several'));
 
-    /* the chosen bird stays in sight at the top, so it is never a guess */
+    /* the chosen birds stay in sight at the top, so it is never a guess */
     var chosen = el('div', 'chosen-bird');
     box.appendChild(chosen);
 
+    function chosenNames() {
+      return d.species.map(function (id) {
+        return id === 'other' && d.otherName.trim() ? d.otherName.trim() : I18N.speciesName(id);
+      }).join(', ');
+    }
     function drawChosen() {
       chosen.innerHTML = '';
-      chosen.hidden = !d.species;
-      if (!d.species) return;
-      var ic = el('span');
-      ic.innerHTML = birdIconHTML(d.species, 40);
-      chosen.appendChild(ic);
+      chosen.hidden = !d.species.length;
+      if (!d.species.length) return;
       var txt = el('span');
       txt.appendChild(el('span', 'chosen-label', t('bird.chosen')));
-      txt.appendChild(el('span', 'chosen-name', I18N.speciesName(d.species)));
+      txt.appendChild(el('span', 'chosen-name', chosenNames()));
       chosen.appendChild(txt);
     }
 
-    function pick(id) {
-      d.species = id;
+    function syncPick() {
       $$('.species-btn', box).forEach(function (b) {
-        b.setAttribute('aria-pressed', String(b.dataset.sp === id));
+        b.setAttribute('aria-pressed', String(d.species.indexOf(b.dataset.sp) >= 0));
       });
-      if (id !== 'other') d.otherName = '';
-      otherField.hidden = (id !== 'other');
-      otherInput.value = d.otherName;
+      otherField.hidden = d.species.indexOf('other') < 0;
+      if (otherField.hidden) { d.otherName = ''; otherInput.value = ''; }
       drawChosen();
+    }
+
+    /* tapping puts a bird in, tapping it again takes it out */
+    function toggle(id) {
+      var i = d.species.indexOf(id);
+      if (i < 0) d.species.push(id); else d.species.splice(i, 1);
+      syncPick();
     }
 
     function speciesButton(sp, wide) {
       var b = el('button', 'species-btn' + (wide ? ' species-btn-wide' : ''));
       b.type = 'button';
       b.dataset.sp = sp.id;
-      b.setAttribute('aria-pressed', String(d.species === sp.id));
+      b.setAttribute('aria-pressed', String(d.species.indexOf(sp.id) >= 0));
       b.innerHTML = birdIconHTML(sp.id, 44);
       b.appendChild(el('span', null, I18N.speciesName(sp.id)));
-      b.addEventListener('click', function () { pick(sp.id); });
+      b.addEventListener('click', function () { toggle(sp.id); });
       return b;
     }
 
@@ -1295,25 +1483,15 @@
     clearBtn.hidden = true;
     clearBtn.setAttribute('aria-label', t('bird.clearSearch'));
     searchWrap.appendChild(clearBtn);
-    box.appendChild(searchWrap);
 
     var results = el('div');
     results.hidden = true;
-    box.appendChild(results);
 
     /* ---------- the birds, in groups ---------- */
 
     var groups = el('div');
+    var groups2 = el('div');
     box.appendChild(groups);
-
-    /* a group that is simply there, no opening needed */
-    function plainGroup(titleText, list) {
-      var sec = el('section', 'species-group species-group-plain');
-      sec.style.borderTop = '0';
-      sec.appendChild(el('h4', 'section-title', titleText));
-      sec.appendChild(speciesGrid(list));
-      return sec;
-    }
 
     /* a group that is folded away until it is tapped */
     function foldedGroup(titleText, list) {
@@ -1326,20 +1504,27 @@
       return det;
     }
 
-    var already = recentSpecies(8);
-    if (already.length) groups.appendChild(plainGroup(t('grp.recent'), already));
-    groups.appendChild(plainGroup(t('grp.common'), I18N.speciesInGroup('common')));
-    ['nest', 'specht', 'garden', 'big', 'water', 'other'].forEach(function (g) {
-      var list = I18N.speciesInGroup(g);
-      if (list.length) groups.appendChild(foldedGroup(t('grp.' + g), list));
+    /* six birds to begin with: his own first, then the commonest */
+    var first = recentSpecies(6);
+    I18N.speciesInGroup('common').forEach(function (sp) {
+      if (first.length < 6 && first.indexOf(sp) < 0) first.push(sp);
     });
+    groups.appendChild(speciesGrid(first));
 
-    /* "another bird" is always on show, whatever is being searched for */
-    var otherDef = I18N.speciesDef('other');
+    /* all the others, and the search, behind one button */
+    var all = fold(t('bird.all'));
+    all.appendChild(searchWrap);
+    all.appendChild(results);
+    all.appendChild(groups2);
+    ['common', 'nest', 'specht', 'garden', 'big', 'water', 'other'].forEach(function (g) {
+      var list = I18N.speciesInGroup(g);
+      if (list.length) groups2.appendChild(foldedGroup(t('grp.' + g), list));
+    });
     var otherGrid = el('div', 'species-grid');
     otherGrid.style.marginTop = '14px';
-    otherGrid.appendChild(speciesButton(otherDef, true));
-    box.appendChild(otherGrid);
+    otherGrid.appendChild(speciesButton(I18N.speciesDef('other'), true));
+    all.appendChild(otherGrid);
+    box.appendChild(all);
 
     function runSearch() {
       var q = search.value.trim();
@@ -1347,10 +1532,10 @@
       if (!q) {
         results.hidden = true;
         results.innerHTML = '';
-        groups.hidden = false;
+        groups2.hidden = false;
         return;
       }
-      groups.hidden = true;
+      groups2.hidden = true;
       results.hidden = false;
       results.innerHTML = '';
       var found = I18N.speciesSearch(q);
@@ -1368,35 +1553,15 @@
     var otherInput = el('input', 'input');
     otherInput.type = 'text';
     otherInput.value = d.otherName;
-    otherInput.addEventListener('input', function () { d.otherName = this.value; });
+    otherInput.addEventListener('input', function () { d.otherName = this.value; drawChosen(); });
     otherField.appendChild(otherInput);
     box.appendChild(otherField);
 
-    drawChosen();
-    if (d.species) pick(d.species);
+    syncPick();
 
-    /* ---------- when ---------- */
+    /* ---------- what they are doing ---------- */
 
-    box.appendChild(el('h3', 'q-sub', t('bird.month')));
-    var months = el('div', 'month-grid');
-    for (var m = 1; m <= 12; m++) {
-      (function (mm) {
-        var b = el('button', 'month-btn', monthShort(mm));
-        b.type = 'button';
-        b.setAttribute('aria-pressed', String(d.month === mm));
-        b.setAttribute('aria-label', monthName(mm));
-        b.addEventListener('click', function () { d.month = mm; pressOnly(months, b); });
-        months.appendChild(b);
-      })(m);
-    }
-    box.appendChild(months);
-
-    box.appendChild(el('h3', 'q-sub', t('bird.year')));
-    box.appendChild(yearPicker(d.year, function (y) { d.year = y; }));
-
-    /* ---------- what it was doing ---------- */
-
-    box.appendChild(el('h3', 'q-sub', t('bird.status')));
+    var doing = guideQ(t('bird.doing'));
     var st = el('div', 'choice-grid');
     ['nesting', 'visiting', 'roosting'].forEach(function (sKey) {
       var b = el('button', 'choice');
@@ -1408,40 +1573,68 @@
       txt.appendChild(el('span', 'choice-sub', t('bird.' + sKey + '.sub')));
       b.appendChild(txt);
       b.appendChild(el('span', 'tick', '✓'));
-      b.addEventListener('click', function () { d.status = sKey; pressOnly(st, b); });
+      b.addEventListener('click', function () { d.status = sKey; pressOnly(st, b); form.answered(1); });
       st.appendChild(b);
     });
-    box.appendChild(st);
+    doing.appendChild(st);
 
-    box.appendChild(el('h3', 'q-sub', t('common.notes') + ' (' + t('common.optional') + ')'));
-    var notes = el('textarea', 'textarea');
-    notes.value = d.notes;
-    notes.addEventListener('input', function () { d.notes = this.value; });
-    box.appendChild(notes);
+    /* ---------- when: this month, or another one ---------- */
 
-    /* ---------- save, always within reach ---------- */
-
-    var saveBar = el('div', 'sticky-save');
-    var save = el('button', 'btn btn-big btn-primary', t('bird.saveIt'));
-    save.type = 'button';
-    save.addEventListener('click', function () {
-      if (!d.species) {
-        toast(t('bird.pickSpecies'));
-        chosen.scrollIntoView({ block: 'center' });
-        return;
+    var when = guideQ(t('bird.when'));
+    var now = new Date(), nowM = now.getMonth() + 1, nowY = now.getFullYear();
+    var pickBox = el('div');
+    function drawPick() {
+      pickBox.innerHTML = '';
+      var months = el('div', 'month-grid');
+      for (var m = 1; m <= 12; m++) {
+        (function (mm) {
+          var b = el('button', 'month-btn', monthShort(mm));
+          b.type = 'button';
+          b.setAttribute('aria-pressed', String(d.month === mm));
+          b.setAttribute('aria-label', monthName(mm));
+          b.addEventListener('click', function () { d.month = mm; pressOnly(months, b); });
+          months.appendChild(b);
+        })(m);
       }
-      Store.addSighting({
-        houseId: houseId, species: d.species, otherName: d.otherName,
-        year: d.year, month: d.month, status: d.status, notes: d.notes
+      pickBox.appendChild(yearPicker(d.year, function (y) { d.year = y; }));
+      pickBox.appendChild(months);
+    }
+    var isNow = d.month === nowM && d.year === nowY;
+    var wg = el('div', 'choice-grid cols-2');
+    [['bird.thisMonth', true], ['bird.otherMonth', false]].forEach(function (W) {
+      var b = el('button', 'choice choice-center');
+      b.type = 'button';
+      b.appendChild(el('span', null, t(W[0])));
+      b.setAttribute('aria-pressed', String(W[1] === isNow));
+      b.addEventListener('click', function () {
+        pressOnly(wg, b);
+        if (W[1]) { d.month = nowM; d.year = nowY; } else drawPick();
+        pickBox.hidden = W[1];
+      });
+      wg.appendChild(b);
+    });
+    when.appendChild(wg);
+    drawPick();
+    pickBox.hidden = isNow;
+    when.appendChild(pickBox);
+    when.appendChild(noteField(d));
+
+    var form = guidedForm([box, doing, when], d, t('common.save'), function () {
+      d.species.forEach(function (id) {
+        Store.addSighting({
+          houseId: houseId, species: id, otherName: id === 'other' ? d.otherName : '',
+          year: d.year, month: d.month, status: d.status, notes: d.notes
+        });
       });
       popScreen();
       toastSaved();
       setTimeout(refreshScreen, 30);
+    }, function () {
+      if (d.species.length) return true;
+      toast(t('bird.pickSpecies'));
+      return false;
     });
-    saveBar.appendChild(save);
-    box.appendChild(saveBar);
-
-    return box;
+    return form;
   }
 
   function yearPicker(value, onChange) {
@@ -1476,13 +1669,12 @@
 
   function openMaintForm(houseId) {
     var h = Store.house(houseId);
-    var draft = { kind: 'cleaned', date: Store.todayISO(), condition: h ? h.condition : 'good', notes: '' };
+    var draft = { q: 0, kind: 'cleaned', date: Store.todayISO(), condition: h ? h.condition : 'good', notes: '' };
     pushScreen({ title: t('maint.title'), build: function () { return buildMaintForm(houseId, draft); } });
   }
 
   function buildMaintForm(houseId, d) {
-    var box = frag();
-    box.appendChild(el('h3', 'q', t('maint.what')));
+    var what = guideQ(t('maint.what'));
     var kinds = el('div', 'choice-grid');
     ['cleaned', 'repaired', 'replaced', 'checked'].forEach(function (k) {
       var b = el('button', 'choice');
@@ -1491,35 +1683,26 @@
       b.appendChild(el('span', 'choice-icon', MAINT_EMOJI[k]));
       b.appendChild(el('span', null, t('maint.' + k)));
       b.appendChild(el('span', 'tick', '✓'));
-      b.addEventListener('click', function () { d.kind = k; pressOnly(kinds, b); });
+      b.addEventListener('click', function () { d.kind = k; pressOnly(kinds, b); form.answered(0); });
       kinds.appendChild(b);
     });
-    box.appendChild(kinds);
+    what.appendChild(kinds);
 
-    box.appendChild(el('h3', 'q-sub', t('maint.when')));
-    box.appendChild(dateChooser(d.date, function (v) { d.date = v; }));
+    var when = guideQ(t('maint.when'));
+    when.appendChild(dateChooser(d.date, function (v) { d.date = v; }, function () { form.answered(1); }));
 
-    box.appendChild(el('h3', 'q-sub', t('maint.newCondition')));
-    box.appendChild(conditionChoices(d.condition, function (c) { d.condition = c; }));
+    var state = guideQ(t('maint.newCondition'));
+    state.appendChild(conditionChoices(d.condition, function (c) { d.condition = c; }));
+    state.appendChild(noteField(d));
 
-    box.appendChild(el('h3', 'q-sub', t('common.notes') + ' (' + t('common.optional') + ')'));
-    var notes = el('textarea', 'textarea');
-    notes.value = d.notes;
-    notes.addEventListener('input', function () { d.notes = this.value; });
-    box.appendChild(notes);
-
-    var save = el('button', 'btn btn-big btn-primary', t('maint.saveIt'));
-    save.type = 'button';
-    save.style.marginTop = '20px';
-    save.addEventListener('click', function () {
+    var form = guidedForm([what, when, state], d, t('common.save'), function () {
       Store.addMaintenance({ houseId: houseId, kind: d.kind, date: d.date, condition: d.condition, notes: d.notes });
       popScreen();
       toastSaved();
       refreshMarkers();
       setTimeout(refreshScreen, 30);
     });
-    box.appendChild(save);
-    return box;
+    return form;
   }
 
   /* =========================================================
@@ -1541,31 +1724,40 @@
     var box = frag();
     if (!h) return box;
 
-    var preview = el('p', 'name-preview');
-    function upd() { namePreview(preview, d); }
+    /* One row per thing, showing what it says now; tapping a row opens it
+       and shuts the others, so only one question is ever on show. */
+    var rows = [];
+    function row(title, value, content) {
+      var det = fold(title, 'fold-row');
+      var val = el('span', 'fold-value');
+      det.querySelector('summary').appendChild(val);
+      det.sync = function () { val.textContent = value() || '—'; };
+      det.sync();
+      det.appendChild(content);
+      det.addEventListener('toggle', function () {
+        if (det.open) rows.forEach(function (r) { if (r !== det) r.open = false; });
+      });
+      rows.push(det);
+      box.appendChild(det);
+      return det;
+    }
+    function shut(det) { det.sync(); setTimeout(function () { det.open = false; }, 280); }
 
-    box.appendChild(el('h3', 'q-sub', t('name.number')));
-    box.appendChild(nameChooser(d, upd));
-
-    box.appendChild(el('h3', 'q-sub', t('hole.q')));
-    box.appendChild(holeChoices(d.hole, function (v) { d.hole = v; upd(); }));
-    box.appendChild(preview);
-    upd();
-
-    box.appendChild(el('h3', 'q-sub', t('wiz.treeKind')));
-    box.appendChild(treeChoices(d.tree, function (v) { d.tree = v; }));
-
-    box.appendChild(el('h3', 'q-sub', t('house.placed')));
-    box.appendChild(dateChooser(d.placedOn, function (v) { d.placedOn = v; }));
-
-    box.appendChild(el('h3', 'q-sub', t('house.condition')));
-    box.appendChild(conditionChoices(d.condition, function (c) { d.condition = c; }));
-
-    box.appendChild(el('h3', 'q-sub', t('common.notes')));
+    var rName = row(t('house.name'), function () { return draftName(d); },
+      nameChooser(d, function () { rName.sync(); }));
+    var rHole = row(t('house.hole'), function () { return holeLabel(d.hole) || t('hole.unknown'); },
+      holeChoices(d.hole, function (v) { d.hole = v; shut(rHole); }));
+    var rTree = row(t('house.tree'), function () { return treeLabel(d.tree); },
+      treeChoices(d.tree, function (v) { d.tree = v; shut(rTree); }));
+    var rDate = row(t('house.placed'), function () { return fmtDate(d.placedOn); },
+      dateChooser(d.placedOn, function (v) { d.placedOn = v; rDate.sync(); }, function () { shut(rDate); }));
+    var rCond = row(t('house.condition'), function () { return t(CONDITION_LABEL[d.condition] || 'cond.unknown'); },
+      conditionChoices(d.condition, function (c) { d.condition = c; shut(rCond); }));
     var notes = el('textarea', 'textarea');
     notes.value = d.notes;
-    notes.addEventListener('input', function () { d.notes = this.value; });
-    box.appendChild(notes);
+    notes.setAttribute('aria-label', t('common.notes'));
+    var rNotes = row(t('common.notes'), function () { return d.notes.trim(); }, notes);
+    notes.addEventListener('input', function () { d.notes = this.value; rNotes.sync(); });
 
     var stackEl = el('div', 'stack');
     var save = el('button', 'btn btn-big btn-primary', t('common.save'));
@@ -1634,6 +1826,7 @@
      ========================================================= */
 
   var statsYear = new Date().getFullYear();
+  var statsMoreOpen = false;
 
   function renderStats() {
     var box = $('#statsBody');
@@ -1647,7 +1840,44 @@
       return;
     }
 
+    /* on top: four numbers for today and the boxes to go and see. The charts
+       are all still here, folded away, with the year chips that steer them. */
+    var page = box;
+    var now = Store.stats(new Date().getFullYear());
     var s = Store.stats(statsYear);
+
+    /* headline tiles */
+    var tiles = el('div', 'tiles');
+    [
+      [now.totalHouses, 'stats.totalHouses'],
+      [now.housesWithBirds, 'stats.withBirds'],
+      [now.attention.length, 'stats.needAttention'],
+      [now.cleanedThisYear, 'stats.cleanedYear']
+    ].forEach(function (pair) {
+      var tl = el('div', 'tile');
+      tl.appendChild(el('div', 'tile-num', String(pair[0])));
+      tl.appendChild(el('div', 'tile-label', t(pair[1])));
+      tiles.appendChild(tl);
+    });
+    page.appendChild(tiles);
+
+    /* houses to look at */
+    var at = el('section', 'section');
+    at.appendChild(el('h3', 'section-title', t('stats.attention')));
+    at.appendChild(el('p', 'muted', t('stats.attentionSub')));
+    if (!now.attention.length) at.appendChild(el('p', 'muted', t('stats.allGood')));
+    else {
+      var list = el('div', 'card-list');
+      now.attention.forEach(function (h) { list.appendChild(houseCard(h)); });
+      at.appendChild(list);
+    }
+    page.appendChild(at);
+
+    box = fold(t('stats.more'), 'section');
+    box.open = statsMoreOpen;
+    box.addEventListener('toggle', function () { if (this.isConnected) statsMoreOpen = this.open; });
+    page.appendChild(box);
+
 
     /* year picker */
     var chips = el('div', 'chip-row');
@@ -1665,22 +1895,6 @@
     all.addEventListener('click', function () { statsYear = 'all'; renderStats(); });
     chips.appendChild(all);
     box.appendChild(chips);
-
-    /* headline tiles */
-    var tiles = el('div', 'tiles');
-    tiles.style.marginTop = '14px';
-    [
-      [s.totalHouses, 'stats.totalHouses'],
-      [s.housesWithBirds, 'stats.withBirds'],
-      [s.attention.length, 'stats.needAttention'],
-      [s.cleanedThisYear, 'stats.cleanedYear']
-    ].forEach(function (pair) {
-      var tl = el('div', 'tile');
-      tl.appendChild(el('div', 'tile-num', String(pair[0])));
-      tl.appendChild(el('div', 'tile-label', t(pair[1])));
-      tiles.appendChild(tl);
-    });
-    box.appendChild(tiles);
 
     /* condition — status colours, always with an icon + label beside them */
     var cs = el('section', 'section');
@@ -1756,18 +1970,6 @@
     for (var mi = 1; mi <= 12; mi++) lbls.appendChild(el('div', 'month-lbl', monthShort(mi)));
     mv.appendChild(lbls);
     box.appendChild(mv);
-
-    /* houses to look at */
-    var at = el('section', 'section');
-    at.appendChild(el('h3', 'section-title', t('stats.attention')));
-    at.appendChild(el('p', 'muted', t('stats.attentionSub')));
-    if (!s.attention.length) at.appendChild(el('p', 'muted', t('stats.allGood')));
-    else {
-      var list = el('div', 'card-list');
-      s.attention.forEach(function (h) { list.appendChild(houseCard(h)); });
-      at.appendChild(list);
-    }
-    box.appendChild(at);
 
     /* totals */
     var tot = el('div', 'tiles');
@@ -1890,6 +2092,11 @@
     bk.appendChild(restoreLabel);
     box.appendChild(bk);
 
+    /* the rest is hardly ever needed */
+    var page = box;
+    box = fold(t('settings.more'), 'section');
+    page.appendChild(box);
+
     /* what is stored */
     var st = el('section', 'section');
     var panel = el('dl', 'panel');
@@ -1936,7 +2143,7 @@
     dz.appendChild(clear);
     box.appendChild(dz);
 
-    return box;
+    return page;
   }
 
   function allPhotoIds() {
