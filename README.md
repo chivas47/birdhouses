@@ -25,6 +25,7 @@ phone first, and on a tablet or computer too.
 | 🧰 **Maintenance** | Record cleaning, repairs, replacements or just a look. The app remembers the date and can update the box's condition at the same time. |
 | 📊 **Numbers** | Four numbers and the boxes that need a look. Commonest birds, months and conditions are under *Mehr Zahlen*. |
 | 🔎 **Finding a bird** | *Mehr Vögel zeigen* opens a search box and all the groups. The search finds a bird by name in any of the three languages, and understands everyday names too — *Spatz*, *Dompfaff*, *Distelfink*, *Eule*, *Greifvogel*. |
+| 🌳 **Trees** | Tap one of the common kinds, or *Anderer Baum* to type a name; a typed tree becomes a button of its own from then on. |
 | 👆 **Slow or shaky fingers** | Holding a button counts as tapping it, a small wobble is forgiven, and button text can never be selected. |
 | 🔠 **Text size** | *Einstellungen → Schriftgröße → Groß* makes the whole app — buttons and all — a size larger. |
 | 🇩🇪 🇬🇧 🇵🇹 **Three languages** | The app starts in **German** every time, with nothing to choose first. English and Portuguese are in Settings, for anyone else who picks up the phone. |

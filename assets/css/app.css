@@ -794,3 +794,6 @@ button:not(:disabled):active, summary:active, label.btn:active, .is-pressed { fi
 .resident-icon { flex: 0 0 40px; }
 .resident .btn { flex: 0 0 auto; }
 .tl-item.is-gone .tl-icon { opacity: .45; }
+
+/* the name of a tree that is not on the list */
+.own-tree { margin-top: 16px; }
