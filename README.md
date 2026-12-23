@@ -14,16 +14,18 @@ phone first, and on a tablet or computer too.
 
 | | |
 |---|---|
-| 🗺️ **Map** | Every bird house is a pin on the map. Pin colour shows how the box is doing: green = good, yellow = needs a repair, red = broken, grey = not sure. Tap a pin to open it. There is a satellite view, which makes finding a particular tree much easier. |
-| ➕ **Adding one** | A four step wizard: move the map so the pin is on the box (or tap *Use my location*) → take a photo of the tree → give it a name → done. |
+| 🗺️ **Map** | Every bird house is a pin on the map. Pin colour shows how the box is doing: green = good, yellow = needs a repair, red = broken, grey = not sure. Tap a pin to open it. Boxes close together share one pin with their number on it; tapping it goes closer, or lists them if they hang in the same place. There is a satellite view, which makes finding a particular tree much easier. |
+| ➕ **Adding one** | Move the map under the pin → take a photo → five short questions, **one at a time**: answering one slides the next into view → done. |
 | 📷 **Photos** | Photos of the tree, taken straight from the phone camera. Several per bird house. They are shrunk down before being saved so the phone does not fill up. |
 | 🖼️ **Photo shelf** | A whole tab of its own. Walk round and photograph as many trees as you like — from the camera, or picked out of the phone's own pictures — without deciding anything. Each waiting photo is then shown large with one green button: *put this with a nest box*. Pick the box from a list, or turn the photo straight into a **new** nest box. A small number on the tab says how many are still waiting; nothing is ever thrown away by accident, and the waiting photos go into the backup like everything else. |
-| 🐦 **Birds** | For each box, record which bird was seen, in which **month and year**, and what it was doing (nesting / just visiting / sleeping inside). **104 birds and other lodgers found in Germany** to pick from — with pictures, so no typing at all is needed — plus *Anderer Vogel* for anything else. |
+| 🐦 **Birds** | Record which birds were seen, what they were doing (nesting / just visiting / sleeping inside) and in which month. **Several birds can be tapped at once.** The box shows who is living in it now, and *Ist weg* notes the day a bird left. Six birds are offered first — his own, then the commonest; **104 birds and other lodgers found in Germany** are one tap further, plus *Anderer Vogel* for anything else. |
 | 🔧 **Condition** | Every box has a state: good, needs a repair, broken or gone, not sure. |
-| 🗂️ **One box, two subjects** | Opening a nest box gives two clearly separate cards, each with its own coloured heading and its own button. **Zustand und Reparaturen** says in a sentence what, if anything, needs doing (and warns when a box has not been seen to for over a year), then lists the jobs already done. **Vögel in diesem Nistkasten** says which birds have been in it this year, then lists every sighting by year. Photos and the plain facts follow underneath. |
+| 🗂️ **One box, two subjects** | Opening a nest box shows two cards — the birds in it, and its condition — each with one button. Photos, map, details and deleting are folded away underneath. |
+| 📖 **History** | *Was bisher war* on every box: birds coming and going, jobs done, and every edit with the old and the new value, newest first and folded by year. Edits are recorded from this version on; birds and jobs entered earlier appear too. |
 | 🧰 **Maintenance** | Record cleaning, repairs, replacements or just a look. The app remembers the date and can update the box's condition at the same time. |
-| 📊 **Numbers** | How many boxes there are, how many were used by birds this year, how many need attention, how many were cleaned. Plus the most common birds, the months birds were seen in, and a list of the boxes to go and look at (broken, needing repair, or not cleaned for over a year). |
-| 🔎 **Finding a bird** | Birds already written down come first, then the fourteen commonest; the rest are folded away by group (nest box nesters, woodpeckers, garden and woodland birds, large birds and birds of prey, water birds, other guests). A search box finds a bird by name in any of the three languages, and understands everyday names too — *Spatz*, *Dompfaff*, *Distelfink*, *Eule*, *Greifvogel*. |
+| 📊 **Numbers** | Four numbers and the boxes that need a look. Commonest birds, months and conditions are under *Mehr Zahlen*. |
+| 🔎 **Finding a bird** | *Mehr Vögel zeigen* opens a search box and all the groups. The search finds a bird by name in any of the three languages, and understands everyday names too — *Spatz*, *Dompfaff*, *Distelfink*, *Eule*, *Greifvogel*. |
+| 👆 **Slow or shaky fingers** | Holding a button counts as tapping it, a small wobble is forgiven, and button text can never be selected. |
 | 🔠 **Text size** | *Einstellungen → Schriftgröße → Groß* makes the whole app — buttons and all — a size larger. |
 | 🇩🇪 🇬🇧 🇵🇹 **Three languages** | The app starts in **German** every time, with nothing to choose first. English and Portuguese are in Settings, for anyone else who picks up the phone. |
 
@@ -89,6 +91,7 @@ assets/js/store.js       bird houses, sightings, maintenance records and the
                          shelf of photos not yet given to a bird house
 assets/js/photos.js      shrinking and storing photos
 assets/js/map.js         the map itself (written from scratch, see below)
+assets/js/press.js       makes a long or shaky press count as a tap
 assets/js/app.js         the screens, the forms and the numbers
 assets/icons/            app icons
 ```

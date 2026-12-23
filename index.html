@@ -66,7 +66,7 @@
     <div class="pad">
       <div class="list-tools">
         <div class="chip-row hole-filter" id="holeFilter" hidden></div>
-        <label class="field-inline">
+        <label class="field-inline" id="sortField">
           <span class="label-sm" data-i18n="list.sortBy">Sortieren nach</span>
           <select id="sortBy" class="select">
             <option value="name" data-i18n="list.sortName">Name</option>
@@ -91,7 +91,7 @@
       <div class="wiz-step" data-step="1">
         <div class="pad-tight">
           <h2 class="q" data-i18n="wiz.q1">1. Wo hängt der Nistkasten?</h2>
-          <p class="q-help" data-i18n="wiz.q1help">Schieben Sie die Karte, bis die Nadel auf der richtigen Stelle steht.</p>
+          <p class="q-help" data-i18n="wiz.q1help">Schieben Sie die Karte unter die Nadel.</p>
         </div>
         <div class="picker-wrap">
           <div id="pickMap" class="map"></div>
@@ -112,7 +112,7 @@
       <div class="wiz-step" data-step="2" hidden>
         <div class="pad">
           <h2 class="q" data-i18n="wiz.q2">2. Machen Sie ein Foto vom Baum</h2>
-          <p class="q-help" data-i18n="wiz.q2help">So finden Sie den Nistkasten leichter wieder. Sie können das überspringen und später Fotos machen.</p>
+          <p class="q-help" data-i18n="wiz.q2help">Sie können das auch überspringen.</p>
           <div id="wizPhotos" class="photo-strip"></div>
           <label class="btn btn-big btn-photo">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9Zm3 5.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Zm0 2a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/></svg>
@@ -125,23 +125,28 @@
       <!-- step 3: details -->
       <div class="wiz-step" data-step="3" hidden>
         <div class="pad">
-          <h2 class="q" data-i18n="wiz.q3">3. Welche Nummer hat der Nistkasten?</h2>
-          <p class="q-help" data-i18n="wiz.q3help">Tippen Sie auf − oder +, bis die richtige Nummer dasteht.</p>
-          <div id="wizNameBox"></div>
-
-          <h3 class="q-sub" data-i18n="hole.q">Wie groß ist das Einflugloch?</h3>
-          <div id="wizHole"></div>
-
-          <p class="name-preview" id="wizPreview" aria-live="polite"></p>
-
-          <h3 class="q-sub" data-i18n="wiz.treeKind">An welchem Baum hängt er?</h3>
-          <div id="wizTree"></div>
-
-          <h3 class="q-sub" data-i18n="wiz.condition">Wie ist der Nistkasten gerade in Schuss?</h3>
-          <div id="wizCondition"></div>
-
-          <h3 class="q-sub" data-i18n="wiz.putUp">Wann haben Sie ihn aufgehängt?</h3>
-          <div id="wizDate"></div>
+          <!-- one question at a time; app.js (makeGuide) opens the next one -->
+          <section class="guide-q">
+            <h2 class="q" data-i18n="wiz.q3">3. Welche Nummer hat der Nistkasten?</h2>
+            <div id="wizNameBox"></div>
+          </section>
+          <section class="guide-q" hidden>
+            <h2 class="q" data-i18n="hole.q">Wie groß ist das Einflugloch?</h2>
+            <div id="wizHole"></div>
+            <p class="name-preview" id="wizPreview" aria-live="polite"></p>
+          </section>
+          <section class="guide-q" hidden>
+            <h2 class="q" data-i18n="wiz.treeKind">An welchem Baum hängt er?</h2>
+            <div id="wizTree"></div>
+          </section>
+          <section class="guide-q" hidden>
+            <h2 class="q" data-i18n="wiz.condition">Wie ist der Nistkasten gerade in Schuss?</h2>
+            <div id="wizCondition"></div>
+          </section>
+          <section class="guide-q" hidden>
+            <h2 class="q" data-i18n="wiz.putUp">Wann haben Sie ihn aufgehängt?</h2>
+            <div id="wizDate"></div>
+          </section>
         </div>
       </div>
 
@@ -240,6 +245,7 @@
 <script src="./assets/js/store.js"></script>
 <script src="./assets/js/photos.js"></script>
 <script src="./assets/js/map.js"></script>
+<script src="./assets/js/press.js"></script>
 <script src="./assets/js/app.js"></script>
 </body>
 </html>

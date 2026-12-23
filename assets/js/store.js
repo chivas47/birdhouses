@@ -37,6 +37,7 @@
       houses: [],
       sightings: [],
       maintenance: [],
+      history: [],                 /* what was changed on a bird house, and when */
       gallery: [],                 /* photos taken on a walk, no bird house yet */
       settings: { lang: null, textSize: 'normal', layer: 'streets', lastCenter: null }
     };
@@ -57,6 +58,7 @@
         data = Object.assign(empty(), parsed);
         data.settings = Object.assign(empty().settings, parsed.settings || {});
         if (!Array.isArray(data.gallery)) data.gallery = [];
+        if (!Array.isArray(data.history)) data.history = [];
         var changed = false;
         data.houses.forEach(function (h) {
           if (h.hole === undefined) { h.hole = holeFromNotes(h.notes); changed = true; }
@@ -114,9 +116,83 @@
   function updateHouse(id, patch) {
     var h = house(id);
     if (!h) return null;
+    logChanges(h, patch);
     Object.keys(patch).forEach(function (k) { h[k] = patch[k]; });
     save();
     return h;
+  }
+
+  /* ---------------- history ----------------
+     One entry per edit: { houseId, at, changes: [{ field, from, to }] }.
+     Values are kept raw (codes, not words), so the history reads correctly
+     in whichever language is on. Birds and jobs are not copied in here —
+     they carry their own dates and are merged in when the history is shown. */
+
+  var TRACKED = ['name', 'hole', 'tree', 'condition', 'placedOn', 'notes'];
+
+  function addHistory(houseId, changes) {
+    if (!changes.length) return;
+    data.history.push({ id: uid(), houseId: houseId, at: Date.now(), changes: changes });
+  }
+
+  function logPhotos(houseId, field, n) {
+    /* several photos taken in one go are one event, not ten */
+    var last = data.history[data.history.length - 1];
+    if (last && last.houseId === houseId && last.changes.length === 1 &&
+        last.changes[0].field === field && Date.now() - last.at < 10 * 60 * 1000) {
+      last.changes[0].to += n;
+      last.at = Date.now();
+    } else addHistory(houseId, [{ field: field, from: 0, to: n }]);
+  }
+
+  function logChanges(h, patch) {
+    var changes = [];
+    TRACKED.forEach(function (k) {
+      if (patch[k] === undefined) return;
+      var from = h[k] == null ? '' : h[k];
+      if (from !== patch[k]) changes.push({ field: k, from: from, to: patch[k] });
+    });
+    if (patch.lat !== undefined &&
+        (Math.abs(patch.lat - h.lat) > 1e-5 || Math.abs(patch.lng - h.lng) > 1e-5)) {
+      changes.push({ field: 'place', from: { lat: h.lat, lng: h.lng }, to: { lat: patch.lat, lng: patch.lng } });
+    }
+    addHistory(h.id, changes);
+    if (patch.photos) {
+      var added = patch.photos.filter(function (p) { return h.photos.indexOf(p) < 0; }).length;
+      var gone = h.photos.filter(function (p) { return patch.photos.indexOf(p) < 0; }).length;
+      if (added) logPhotos(h.id, 'photoAdd', added);
+      if (gone) logPhotos(h.id, 'photoDel', gone);
+    }
+  }
+
+  function isoOf(ms) {
+    var d = new Date(ms);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  /* everything that ever happened to one bird house, newest first:
+     { type: bird | gone | maint | edit | placed, date, at, item } */
+  function historyFor(houseId) {
+    var h = house(houseId), out = [];
+    if (!h) return out;
+    data.sightings.forEach(function (s) {
+      if (s.houseId !== houseId) return;
+      var month = s.year + '-' + pad(s.month), written = isoOf(s.createdAt);
+      /* only the month is known, unless it was written down in that very month */
+      out.push({ type: 'bird', date: written.slice(0, 7) === month ? written : month + '-01', at: s.createdAt, item: s });
+      if (s.goneOn && !s.goneQuiet) out.push({ type: 'gone', date: s.goneOn, at: s.goneAt || s.createdAt, item: s });
+    });
+    data.maintenance.forEach(function (m) {
+      if (m.houseId === houseId) out.push({ type: 'maint', date: m.date, at: m.createdAt, item: m });
+    });
+    data.history.forEach(function (e) {
+      if (e.houseId === houseId) out.push({ type: 'edit', date: isoOf(e.at), at: e.at, item: e });
+    });
+    /* nothing above can come before the day it was put up on the same date */
+    out.push({ type: 'placed', date: h.placedOn || isoOf(h.createdAt), at: 0, item: h });
+    return out.sort(function (a, b) {
+      return a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at;
+    });
   }
 
   function removeHouse(id) {
@@ -130,6 +206,7 @@
     data.houses = data.houses.filter(function (x) { return x.id !== id; });
     data.sightings = data.sightings.filter(function (x) { return x.houseId !== id; });
     data.maintenance = data.maintenance.filter(function (x) { return x.houseId !== id; });
+    data.history = data.history.filter(function (x) { return x.houseId !== id; });
     save();
     return photoIds;
   }
@@ -164,6 +241,44 @@
       .sort(function (a, b) { return (b.year - a.year) || (b.month - a.month) || (b.createdAt - a.createdAt); });
   }
 
+  /* Who is in the box right now — there can be several at once. A bird counts
+     if it was nesting or sleeping there in the month it was written down (one
+     filled in later is the past, not the present), has not been marked as gone,
+     and is less than a year old. One entry per kind, with every record of it. */
+  function speciesKey(s) { return s.species === 'other' ? 'other:' + (s.otherName || '').toLowerCase() : s.species; }
+
+  function residents(houseId) {
+    var now = new Date(), nowM = now.getFullYear() * 12 + now.getMonth();
+    var map = {}, out = [];
+    sightingsFor(houseId).forEach(function (s) {
+      if (s.goneOn || s.status === 'visiting') return;
+      var m = s.year * 12 + s.month - 1, c = new Date(s.createdAt);
+      if (nowM - m >= 12 || m < c.getFullYear() * 12 + c.getMonth()) return;
+      var k = speciesKey(s);
+      if (!map[k]) { map[k] = { species: s.species, otherName: s.otherName, ids: [] }; out.push(map[k]); }
+      map[k].ids.push(s.id);
+      map[k].year = s.year; map[k].month = s.month;   /* ends on the earliest */
+    });
+    return out;
+  }
+
+  /* the bird has left: the sighting stays, with the day it ended */
+  function markGone(ids) {
+    var last = null;
+    data.sightings.forEach(function (s) {
+      if (ids.indexOf(s.id) < 0) return;
+      /* several records of one bird leave once, so only one carries the event */
+      if (!last || s.createdAt > last.createdAt) last = s;
+    });
+    data.sightings.forEach(function (s) {
+      if (ids.indexOf(s.id) < 0) return;
+      s.goneOn = todayISO();
+      s.goneAt = Date.now();
+      s.goneQuiet = s !== last;
+    });
+    save();
+  }
+
   /* ---------------- maintenance ---------------- */
 
   function addMaintenance(o) {
@@ -176,8 +291,12 @@
       createdAt: Date.now()
     };
     data.maintenance.push(m);
-    if (o.condition && CONDITIONS.indexOf(o.condition) >= 0) {
-      updateHouse(o.houseId, { condition: o.condition });
+    var h = house(o.houseId);
+    if (h && CONDITIONS.indexOf(o.condition) >= 0) {
+      /* kept on the job itself, so the history shows one entry, not two */
+      m.conditionFrom = h.condition;
+      m.conditionTo = o.condition;
+      h.condition = o.condition;
     }
     save();
     return m;
@@ -238,7 +357,7 @@
   function assignPhoto(photoId, houseId) {
     var h = house(houseId);
     if (!h) return null;
-    if (h.photos.indexOf(photoId) < 0) h.photos.push(photoId);
+    if (h.photos.indexOf(photoId) < 0) { h.photos.push(photoId); logPhotos(houseId, 'photoAdd', 1); }
     data.gallery = data.gallery.filter(function (g) { return g.id !== photoId; });
     save();
     return h;
@@ -325,6 +444,7 @@
       houses: obj.houses || [],
       sightings: obj.sightings || [],
       maintenance: obj.maintenance || [],
+      history: Array.isArray(obj.history) ? obj.history : [],
       gallery: Array.isArray(obj.gallery) ? obj.gallery : [],
       settings: Object.assign(empty().settings, obj.settings || {})
     });
@@ -346,6 +466,7 @@
     addToGallery: addToGallery, gallery: gallery, galleryIds: galleryIds,
     removeFromGallery: removeFromGallery, detachFromGallery: detachFromGallery,
     assignPhoto: assignPhoto,
+    residents: residents, markGone: markGone, historyFor: historyFor,
     maintenanceFor: maintenanceFor, lastMaintenance: lastMaintenance,
     needsAttention: needsAttention, years: years, stats: stats,
     exportData: exportData, importData: importData, clearAll: clearAll
