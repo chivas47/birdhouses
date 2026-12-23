@@ -13,8 +13,8 @@
      '' means "not known". */
   var HOLES = ['30', '40'];
   /* tree kinds to tap on, instead of typing one in */
-  var TREES = ['oak', 'beech', 'pine', 'spruce', 'birch', 'lime', 'maple',
-               'apple', 'cherry', 'pear', 'walnut', 'wall', 'other'];
+  var TREES = ['oak', 'beech', 'pine', 'spruce', 'birch', 'lime', 'maple', 'ash',
+               'apple', 'cherry', 'plum', 'pear', 'walnut', 'wall', 'other'];
 
   function cleanHole(v) {
     v = String(v == null ? '' : v).replace(/[^0-9]/g, '');
