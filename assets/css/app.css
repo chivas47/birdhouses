@@ -711,7 +711,12 @@ details.table-toggle summary {
 .choice.choice-center { justify-content: center; text-align: center; font-size: 1.1rem; }
 .step-btn.step-btn-sm { width: 52px; font-size: 1.05rem; font-weight: 700; }
 .step-btn:disabled { opacity: .35; cursor: default; }
-.name-chooser .yr { font-size: 2.2rem; }
+.code-input { text-align: center; font-size: 2.2rem; font-weight: 800; min-height: 76px; margin-top: 6px; }
+.code-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.code-steps .step-btn { width: 100%; font-weight: 700; }
+.letter-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.name-chooser .fold, .code-input { scroll-margin-top: calc(var(--topbar-h) + env(safe-area-inset-top) + 10px); }
+.letter-none { grid-column: span 2; }
 .own-name { margin-top: 14px; }
 .own-name summary {
   cursor: pointer; color: var(--ink-2); font-size: .95rem;
