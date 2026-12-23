@@ -214,30 +214,54 @@
   }
 
   /* ---------------- names, hole sizes, trees ----------------
-     Nothing here needs typing: the name is a number picked with − / +,
-     the hole size and the tree are tapped. Writing a name of one's own
-     is still there, folded away, for anyone who wants it. */
+     What is painted on a box is its "code": 7, A7, 12b … The number goes up
+     and down with − / +, a letter is tapped, and anything else can be typed.
+     A whole name of one's own is still there, folded away. */
 
-  function numberName(n) { return t('wiz.suggest', { n: n }); }
+  function numberName(code) { return t('wiz.suggest', { n: code }); }
 
-  /* "Nistkasten 7" → { number: 7, custom: '' }; anything else is a name of its own */
-  function splitName(name) {
-    name = (name || '').trim();
-    var m = name.match(/(\d+)\s*$/);
-    var n = m ? +m[1] : 0;
-    if (n && name === numberName(n)) return { number: n, custom: '' };
-    return { number: n || 1, custom: name };
+  var CODE_MAX = 8;
+
+  /* "A7" → { a: 'A', n: '7', z: '' }; the last number in it is the one that counts */
+  function codeParts(code) {
+    var m = String(code).match(/^(.*?)(\d+)(\D*)$/);
+    return m ? { a: m[1], n: m[2], z: m[3] } : { a: String(code), n: '', z: '' };
   }
 
-  function draftName(d) { return (d.custom || '').trim() || numberName(d.number); }
+  function codeStep(code, delta) {
+    var p = codeParts(code);
+    var n = String(Math.min(999, Math.max(1, (+p.n || 0) + delta)));
+    while (n.length < p.n.length && p.n.charAt(0) === '0') n = '0' + n;     /* 007 → 008 */
+    return p.a + n + p.z;
+  }
 
-  function nextNumber() {
-    var max = 0;
-    Store.data.houses.forEach(function (h) {
-      var m = (h.name || '').match(/(\d+)\s*$/);
-      if (m) max = Math.max(max, +m[1]);
+  /* the code in a name written by this app, in any of its languages */
+  function codeOf(name) {
+    var m = (name || '').trim().match(/^(?:Nistkasten|Nest box|Casinha) (.+)$/);
+    return m && m[1].length <= CODE_MAX ? m[1] : '';
+  }
+
+  /* "Nistkasten A7" → { code: 'A7', custom: '' }; anything else is a name of its own */
+  function splitName(name) {
+    name = (name || '').trim();
+    var c = codeOf(name);
+    if (c && name === numberName(c)) return { code: c, custom: '' };
+    return { code: c || codeParts(name).n || '1', custom: name };
+  }
+
+  function draftName(d) { return (d.custom || '').trim() || numberName(d.code); }
+
+  /* carries on the series of the box added last: after A7 comes A8 */
+  function nextCode() {
+    var coded = Store.data.houses.filter(function (h) { return codeOf(h.name); });
+    if (!coded.length) return '1';
+    var last = coded.reduce(function (a, b) { return b.createdAt >= a.createdAt ? b : a; });
+    var p = codeParts(codeOf(last.name)), max = 0;
+    coded.forEach(function (h) {
+      var q = codeParts(codeOf(h.name));
+      if (q.a.toLowerCase() === p.a.toLowerCase() && q.z.toLowerCase() === p.z.toLowerCase()) max = Math.max(max, +q.n);
     });
-    return max + 1;
+    return codeStep(p.a + (p.n || '0') + p.z, max - (+p.n) + 1);
   }
 
   function holeLabel(v) { return v ? t('hole.size', { n: v }) : ''; }
@@ -255,48 +279,65 @@
     return Store.TREES.indexOf(v) >= 0 ? t('tree.' + v) : v;
   }
 
-  function stepper(value, min, max, onChange, bigStep) {
-    var wrap = el('div', 'year-picker');
-    var current = value;
-    var yr = el('div', 'yr', String(value));
-    var btns = [];
-    function mk(delta, label) {
-      var b = el('button', 'step-btn' + (Math.abs(delta) > 1 ? ' step-btn-sm' : ''), label);
-      b.type = 'button';
-      b.setAttribute('aria-label', (delta > 0 ? '+' : '−') + Math.abs(delta));
-      b.addEventListener('click', function () { set(current + delta); });
-      btns.push({ b: b, d: delta });
-      return b;
-    }
-    function sync() {
-      yr.textContent = String(current);
-      btns.forEach(function (x) { x.b.disabled = x.d < 0 ? current <= min : current >= max; });
-    }
-    function set(v) {
-      current = Math.min(max, Math.max(min, v));
-      sync();
-      onChange(current);
-    }
-    if (bigStep) wrap.appendChild(mk(-bigStep, '−' + bigStep));
-    wrap.appendChild(mk(-1, '−'));
-    wrap.appendChild(yr);
-    wrap.appendChild(mk(1, '+'));
-    if (bigStep) wrap.appendChild(mk(bigStep, '+' + bigStep));
-    sync();
-    wrap.setValue = function (v) { current = v; sync(); };
-    return wrap;
-  }
-
-  /* d: { number, custom } — onChange runs after every tap or keystroke */
+  /* d: { code, custom } — onChange runs after every tap or keystroke */
   function nameChooser(d, onChange) {
     var box = el('div', 'name-chooser');
-    var st = stepper(d.number, 1, 999, function (n) {
-      d.number = n;
-      /* picking a number means: use the number, not the written name */
-      d.custom = ''; input.value = '';
-      onChange();
-    }, 10);
-    box.appendChild(st);
+
+    var field = el('input', 'input code-input');
+    field.type = 'text';
+    field.maxLength = CODE_MAX;
+    field.autocomplete = 'off';
+    field.spellcheck = false;
+    field.setAttribute('autocapitalize', 'characters');
+    field.setAttribute('enterkeyhint', 'done');
+    field.setAttribute('aria-label', t('name.number'));
+    box.appendChild(field);
+
+    var steps = el('div', 'code-steps');
+    var btns = [-10, -1, 1, 10].map(function (delta) {
+      var b = el('button', 'step-btn', (delta > 0 ? '+' : '−') + (Math.abs(delta) > 1 ? Math.abs(delta) : ''));
+      b.type = 'button';
+      b.setAttribute('aria-label', (delta > 0 ? '+' : '−') + Math.abs(delta));
+      b.addEventListener('click', function () { use(codeStep(d.code, delta)); });
+      steps.appendChild(b);
+      return b;
+    });
+    box.appendChild(steps);
+
+    var letters = fold(t('name.letter'));
+    var grid = el('div', 'letter-grid');
+    [''].concat('ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')).forEach(function (L) {
+      var b = el('button', 'cal-day' + (L ? '' : ' letter-none'), L || t('name.noLetter'));
+      b.type = 'button';
+      b.dataset.letter = L;
+      b.addEventListener('click', function () {
+        var p = codeParts(d.code);
+        /* a letter behind the number (12b) is swapped where it stands */
+        if (L && !p.a && p.z) p.z = L; else { p.a = L; if (!L) p.z = ''; }
+        use(p.a + (p.n || '1') + p.z);
+        setTimeout(function () { letters.open = false; field.scrollIntoView({ block: 'nearest' }); }, 280);
+      });
+      grid.appendChild(b);
+    });
+    letters.appendChild(grid);
+    letters.addEventListener('toggle', function () { if (letters.open) scrollToTop(letters); });
+    box.appendChild(letters);
+
+    function sync() {
+      var p = codeParts(d.code);
+      btns[0].disabled = btns[1].disabled = +p.n <= 1;
+      btns[2].disabled = btns[3].disabled = +p.n >= 999;
+      var now = (p.a || p.z).trim().toUpperCase();
+      $$('button', grid).forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.letter === now)); });
+    }
+    /* choosing a code means: use it, not the written name */
+    function take(code) { d.code = code; d.custom = ''; input.value = ''; sync(); onChange(); }
+    function use(code) { code = code.slice(0, CODE_MAX); field.value = code; take(code); }
+
+    field.addEventListener('input', function () { if (this.value.trim()) take(this.value.trim()); });
+    /* left empty, it goes back to what it was — a box is never without one */
+    field.addEventListener('blur', function () { this.value = d.code; });
+    field.addEventListener('keydown', function (e) { if (e.key === 'Enter') this.blur(); });
 
     var det = el('details', 'own-name');
     det.appendChild(el('summary', null, t('name.ownToggle')));
@@ -310,6 +351,8 @@
     det.appendChild(input);
     if (d.custom) det.open = true;
     box.appendChild(det);
+    field.value = d.code;
+    sync();
     return box;
   }
 
@@ -765,7 +808,7 @@
   var wiz = null, pickMap = null, wizStartCenter = null, wizStartZoom = null;
 
   function blankWiz() {
-    return { step: 1, q: 0, photos: [], number: nextNumber(), custom: '', hole: '', tree: '', condition: 'good', date: Store.todayISO(), houseId: null };
+    return { step: 1, q: 0, photos: [], code: nextCode(), custom: '', hole: '', tree: '', condition: 'good', date: Store.todayISO(), houseId: null };
   }
 
   function startWizard() {
@@ -1838,7 +1881,7 @@
     /* the draft lives out here, so nipping into "Where is it?" and coming
        back does not throw away what was typed */
     var sn = splitName(h.name);
-    var draft = { number: sn.number, custom: sn.custom, hole: h.hole || '', tree: h.tree, condition: h.condition, placedOn: h.placedOn, notes: h.notes };
+    var draft = { code: sn.code, custom: sn.custom, hole: h.hole || '', tree: h.tree, condition: h.condition, placedOn: h.placedOn, notes: h.notes };
     pushScreen({ title: t('house.editTitle'), build: function () { return buildEditHouse(id, draft); } });
   }
 
