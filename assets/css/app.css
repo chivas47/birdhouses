@@ -724,7 +724,29 @@ details.table-toggle summary {
 }
 .chip[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-text); font-weight: 700; }
 .hole-filter { margin: 0 0 10px; width: 100%; }
-.date-chooser .input { margin-top: 10px; }
+/* our own calendar: one tap on a day is all it takes */
+.cal {
+  margin-top: 12px;
+  /* opens clear of the bars above and below it */
+  scroll-margin: calc(var(--topbar-h) + 10px) 0 calc(var(--tabbar-h) + 100px + env(safe-area-inset-bottom));
+}
+.cal-step { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.cal-label { flex: 1 1 auto; text-align: center; font-size: 1.25rem; font-weight: 800; }
+.cal-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 12px; }
+.cal-wd { text-align: center; font-size: .8rem; font-weight: 700; color: var(--ink-2); }
+.cal-day {
+  min-height: 50px; padding: 0; border: 2px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--ink); font: inherit; font-size: 1.1rem; font-weight: 700; cursor: pointer;
+}
+.cal-day:disabled { opacity: .3; }
+.cal-day[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+
+/* several boxes in one place: a bigger pin with their number in it */
+.pin.is-many { width: 60px; height: 70px; z-index: 1; }
+.pin.is-many svg { width: 50px; height: 64px; }
+.pin.is-many .pin-hole { r: 11px; fill: #fff; }
+.pin.is-many .pin-label { top: 64px; }
+.pin-count { position: absolute; top: 9px; left: 50%; transform: translateX(-50%); font-size: 1.1rem; line-height: 26px; font-weight: 800; color: #181a17; }
 .date-shown { margin: 8px 0 0; font-weight: 700; color: var(--ink-2); }
 
 /* ---------------- a press is a press, however long ----------------

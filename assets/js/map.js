@@ -44,6 +44,8 @@
     return 2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
   }
 
+  var CLUSTER_PX = 34;
+
   function MiniMap(el, opts) {
     opts = opts || {};
     this.el = el;
@@ -57,6 +59,10 @@
 
     this.layers = {};        /* tileZoom -> { el, tiles } */
     this.markers = [];
+    /* optional: makes the element that stands in for pins lying on top of
+       each other. Given the list of markers it replaces. */
+    this.makeCluster = opts.makeCluster || null;
+    this.clusters = {};      /* member keys -> element */
     this._raf = 0;
     this._pointers = {};
     this._built = false;
@@ -121,7 +127,8 @@
     for (var z = this.layerDef().maxZoom; z >= this.minZoom; z--) {
       var w = Math.abs(lngToX(maxLng, z) - lngToX(minLng, z));
       var h = Math.abs(latToY(minLat, z) - latToY(maxLat, z));
-      if (w < W - 80 && h < H - 120) { best = z; break; }
+      /* the margin keeps pins clear of the buttons in the corner */
+      if (w < W - 250 && h < H - 160) { best = z; break; }
     }
     this.setView(center, Math.min(best, maxZ || 18));
   };
@@ -197,12 +204,42 @@
     }, this);
 
     /* markers keep their size, so they sit outside the scaled layer */
+    function place(el, mx, my) {
+      var off = mx < -60 || my < -80 || mx > W + 60 || my > H + 80;
+      el.style.display = off ? 'none' : '';
+      if (!off) { el.style.left = mx + 'px'; el.style.top = my + 'px'; }
+    }
+    /* pins closer together than a finger would hide one another, so they are
+       gathered into one that says how many there are */
+    var groups = [], self = this;
     this.markers.forEach(function (m) {
       var mx = (lngToX(m.lng, tz) - cx) * scale + W / 2;
       var my = (latToY(m.lat, tz) - cy) * scale + H / 2;
-      var off = mx < -60 || my < -80 || mx > W + 60 || my > H + 80;
-      m.el.style.display = off ? 'none' : '';
-      if (!off) { m.el.style.left = mx + 'px'; m.el.style.top = my + 'px'; }
+      var g = null;
+      if (self.makeCluster && m.key) {
+        for (var i = 0; i < groups.length && !g; i++) {
+          if (groups[i].key && Math.hypot(groups[i].x - mx, groups[i].y - my) < CLUSTER_PX) g = groups[i];
+        }
+      }
+      if (g) g.list.push(m);
+      else groups.push({ key: m.key, x: mx, y: my, list: [m] });
+    });
+    var live = {};
+    groups.forEach(function (g) {
+      if (g.list.length === 1) { place(g.list[0].el, g.x, g.y); return; }
+      g.list.forEach(function (m) { m.el.style.display = 'none'; });
+      /* the same element is kept while the map moves, or a tap would be lost */
+      var k = g.list.map(function (m) { return m.key; }).join('|');
+      var el = self.clusters[k];
+      if (!el) {
+        el = self.clusters[k] = self.makeCluster(g.list);
+        self.markersEl.appendChild(el);
+      }
+      live[k] = true;
+      place(el, g.x, g.y);
+    });
+    Object.keys(this.clusters).forEach(function (k) {
+      if (!live[k]) { self.clusters[k].remove(); delete self.clusters[k]; }
     });
 
     if (this.onMove) this.onMove(this.getCenter(), this.zoom);
@@ -230,6 +267,9 @@
   MiniMap.prototype.clearMarkers = function () {
     this.markers.forEach(function (m) { m.el.remove(); });
     this.markers = [];
+    Object.keys(this.clusters).forEach(function (k) { this.clusters[k].remove(); }, this);
+    this.clusters = {};
+    this.render();
   };
 
   MiniMap.prototype.addMarker = function (m) {

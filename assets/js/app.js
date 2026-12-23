@@ -32,12 +32,15 @@
     toast(Store.saveFailed ? t('toast.storageFull') : t('toast.saved'));
   }
 
-  function confirmAsk(text, yesLabel) {
+  function confirmAsk(text, yesLabel, noLabel) {
     return new Promise(function (resolve) {
       var box = $('#confirm');
       $('#confirmText').textContent = text;
       $('#confirmYes').textContent = yesLabel || t('common.delete');
-      $('#confirmNo').textContent = t('common.cancel');
+      $('#confirmNo').textContent = noLabel || t('common.cancel');
+      /* red is only for things that are lost afterwards */
+      $('#confirmYes').classList.toggle('btn-danger', !noLabel);
+      $('#confirmYes').classList.toggle('btn-primary', !!noLabel);
       box.hidden = false;
       function done(v) {
         box.hidden = true;
@@ -347,23 +350,80 @@
     return grid;
   }
 
-  /* "Today / Yesterday / Another day" — the calendar only opens for the third,
-     and the date field never takes typing */
-  function dateChooser(value, onChange, onQuick) {
+  function isoDate(y, m, d) { return y + '-' + (m < 10 ? '0' : '') + m + '-' + (d < 10 ? '0' : '') + d; }
+
+  /* "Today / Yesterday / Another day". The third opens a calendar drawn here on
+     the page: the phone's own one needs a second tap on "Set", and says nothing
+     at all when the day tapped is the one it opened on. Here one tap is enough.
+     onDone runs after every day picked. */
+  function dateChooser(value, onChange, onDone) {
     var today = Store.todayISO();
     var y = new Date(); y.setDate(y.getDate() - 1);
-    var yesterday = y.getFullYear() + '-' + (y.getMonth() < 9 ? '0' : '') + (y.getMonth() + 1) + '-' + (y.getDate() < 10 ? '0' : '') + y.getDate();
+    var yesterday = isoDate(y.getFullYear(), y.getMonth() + 1, y.getDate());
     value = value || today;
 
     var box = el('div', 'date-chooser');
     var grid = el('div', 'choice-grid cols-3');
-    var input = el('input', 'input');
-    input.type = 'date'; input.max = today; input.value = value;
-    input.setAttribute('aria-label', t('date.other'));
-    input.addEventListener('keydown', function (e) { if (e.key !== 'Tab') e.preventDefault(); });
-    input.addEventListener('click', function () { try { if (input.showPicker) input.showPicker(); } catch (e) {} });
-    input.addEventListener('change', function () { if (this.value) onChange(this.value); });
     var shown = el('p', 'date-shown');
+    shown.setAttribute('aria-live', 'polite');
+    var cal = el('div', 'cal');
+    var calY, calM;
+
+    function pick(iso) {
+      value = iso;
+      shown.textContent = fmtDate(iso);
+      onChange(iso);
+      if (onDone) onDone();
+    }
+
+    function calStep(label, back, fwd, canBack, canFwd) {
+      var row = el('div', 'cal-step');
+      [['‹', back, canBack], ['›', fwd, canFwd]].forEach(function (S, i) {
+        if (i) row.appendChild(el('span', 'cal-label', label));
+        var b = el('button', 'step-btn', S[0]);
+        b.type = 'button';
+        b.disabled = !S[2];
+        b.setAttribute('aria-label', (i ? t('common.next') : t('common.back')) + ': ' + label);
+        b.addEventListener('click', function () { S[1](); drawCal(); });
+        row.appendChild(b);
+      });
+      return row;
+    }
+
+    function drawCal() {
+      var ty = +today.slice(0, 4), tm = +today.slice(5, 7);
+      if (calY === ty && calM > tm) calM = tm;       /* never into the future */
+      cal.innerHTML = '';
+      cal.appendChild(calStep(String(calY), function () { calY--; }, function () { calY++; }, calY > 1950, calY < ty));
+      cal.appendChild(calStep(monthName(calM),
+        function () { calM--; if (!calM) { calM = 12; calY--; } },
+        function () { calM++; if (calM > 12) { calM = 1; calY++; } },
+        calY > 1950 || calM > 1, calY < ty || calM < tm));
+      var days = el('div', 'cal-days');
+      for (var w = 0; w < 7; w++) {                  /* 1 January 2024 was a Monday */
+        days.appendChild(el('span', 'cal-wd', new Date(2024, 0, 1 + w).toLocaleDateString(I18N.locale(), { weekday: 'short' }).slice(0, 3)));
+      }
+      var lead = (new Date(calY, calM - 1, 1).getDay() + 6) % 7;
+      for (var e = 0; e < lead; e++) days.appendChild(el('span'));
+      var count = new Date(calY, calM, 0).getDate();
+      for (var n = 1; n <= count; n++) {
+        (function (iso, n) {
+          var b = el('button', 'cal-day', String(n));
+          b.type = 'button';
+          b.disabled = iso > today;
+          b.setAttribute('aria-label', fmtDate(iso));
+          b.setAttribute('aria-pressed', String(iso === value));
+          b.addEventListener('click', function () { pressOnly(days, b); pick(iso); });
+          days.appendChild(b);
+        })(isoDate(calY, calM, n), n);
+      }
+      cal.appendChild(days);
+    }
+    function openCal() {
+      calY = +value.slice(0, 4); calM = +value.slice(5, 7);
+      drawCal();
+      cal.hidden = false;
+    }
 
     function mk(key, iso) {
       var b = el('button', 'choice choice-center');
@@ -372,24 +432,22 @@
       b.setAttribute('aria-pressed', 'false');
       b.addEventListener('click', function () {
         pressOnly(grid, b);
-        if (iso) { input.hidden = true; input.value = iso; onChange(iso); sync(iso); if (onQuick) onQuick(); }
-        else { input.hidden = false; try { if (input.showPicker) input.showPicker(); } catch (e) {} }
+        if (iso) { cal.hidden = true; pick(iso); }
+        else { openCal(); cal.scrollIntoView({ block: 'nearest' }); }
       });
       grid.appendChild(b);
       return b;
     }
     var bT = mk('date.today', today), bY = mk('date.yesterday', yesterday), bO = mk('date.other', null);
-    function sync(v) { shown.textContent = fmtDate(v); }
-    input.addEventListener('change', function () { if (this.value) sync(this.value); });
-
     var start = value === today ? bT : value === yesterday ? bY : bO;
     start.setAttribute('aria-pressed', 'true');
-    input.hidden = start !== bO;
-    sync(value);
+    shown.textContent = fmtDate(value);
+    cal.hidden = true;
+    if (start === bO) openCal();
 
     box.appendChild(grid);
-    box.appendChild(input);
     box.appendChild(shown);
+    box.appendChild(cal);
     return box;
   }
 
@@ -472,7 +530,8 @@
       gallery: 'gallery.title', stats: 'stats.title' };
     $('#topbarTitle').textContent = t(titles[name] || 'app.name');
 
-    if (name === 'map') { ensureMainMap(); mainMap.render(); refreshMarkers(); }
+    /* every visit to the map starts with all the boxes in sight */
+    if (name === 'map') { ensureMainMap(); refreshMarkers(); showAllHouses(); }
     if (name === 'houses') renderHouseList();
     if (name === 'gallery') renderGallery();
     if (name === 'stats') renderStats();
@@ -500,15 +559,52 @@
       center: start,
       zoom: Store.settings.lastCenter ? 16 : GERMANY_ZOOM,
       layer: Store.settings.layer || 'streets',
+      makeCluster: clusterPin,
       onMove: function (c) {
         Store.settings.lastCenter = c;
       }
     });
     $('#mapAttribution').innerHTML = mainMap.attribution();
-    if (Store.data.houses.length) {
-      mainMap.fitPoints(Store.data.houses.map(function (h) { return { lat: h.lat, lng: h.lng }; }), 17);
-    }
     return mainMap;
+  }
+
+  function showAllHouses() {
+    if (Store.data.houses.length) mainMap.fitPoints(Store.data.houses, 17);
+    else mainMap.render();
+  }
+
+  /* one pin for several boxes close together, in the colour of the worst one */
+  function clusterPin(markers) {
+    var list = markers.map(function (m) { return Store.house(m.key); }).filter(Boolean);
+    var worst = ['broken', 'repair', 'unknown', 'good'].filter(function (c) {
+      return list.some(function (h) { return h.condition === c; });
+    })[0] || 'unknown';
+    var label = t('map.many', { n: list.length });
+    var b = el('button', 'pin is-many is-' + TONE[worst]);
+    b.type = 'button';
+    b.innerHTML = pinSVG();
+    b.appendChild(el('span', 'pin-count', String(list.length)));
+    b.appendChild(el('span', 'pin-label', label));
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      /* go closer if that pulls them apart; if they share a tree, list them */
+      var before = mainMap.getZoom(), at = mainMap.getCenter();
+      mainMap.fitPoints(list, 19);
+      if (mainMap.getZoom() > before + 0.5 && farApart(list)) return;
+      mainMap.setView(at, before);
+      pushScreen({ title: t('map.many', { n: list.length }), build: function () {
+        var box = el('div', 'card-list');
+        list.forEach(function (h) { if (Store.house(h.id)) box.appendChild(houseCard(h)); });
+        return box;
+      } });
+    });
+    return b;
+  }
+
+  /* more than about ten metres: enough to be two pins at the closest zoom */
+  function farApart(list) {
+    return list.some(function (h) { return MiniMap.distance(list[0], h) > 10; });
   }
 
   function refreshMarkers() {
@@ -523,7 +619,7 @@
       b.appendChild(lab);
       b.setAttribute('aria-label', houseLabel(h));
       b.addEventListener('click', function (e) { e.stopPropagation(); openHouse(h.id); });
-      mainMap.addMarker({ el: b, lat: h.lat, lng: h.lng });
+      mainMap.addMarker({ el: b, lat: h.lat, lng: h.lng, key: h.id });
     });
     $('#mapEmpty').hidden = Store.data.houses.length > 0;
     /* once there is a box, "New" at the bottom is enough — one button, not two */
@@ -537,18 +633,18 @@
     meMarker = map.addMarker({ el: d, lat: pos.lat, lng: pos.lng });
   }
 
-  function locateInto(map, btn) {
-    var old = btn ? btn.innerHTML : null;
+  function locateInto(map, stillWanted) {
     toast(t('map.locating'));
-    map.locate().then(function (pos) {
+    return map.locate().then(function (pos) {
+      if (stillWanted && !stillWanted()) return;
       map.setView({ lat: pos.lat, lng: pos.lng }, Math.max(map.getZoom(), 17));
       if (map === mainMap) addMeMarker(map, pos);
     }).catch(function () {
-      toast(t('map.locateFail'));
-    }).then(function () { if (btn && old) btn.innerHTML = old; });
+      if (!stillWanted || stillWanted()) toast(t('map.locateFail'));
+    });
   }
 
-  $('#btnLocate').addEventListener('click', function () { locateInto(ensureMainMap(), null); });
+  $('#btnLocate').addEventListener('click', function () { locateInto(ensureMainMap()); });
   $('#btnFit').addEventListener('click', function () {
     var pts = Store.data.houses.map(function (h) { return { lat: h.lat, lng: h.lng }; });
     if (!pts.length) { toast(t('map.emptyTitle')); return; }
@@ -665,7 +761,7 @@
      ADD WIZARD
      ========================================================= */
 
-  var wizGuide = null;
+  var wizGuide = null, pickLocating = null;
   var wiz = null, pickMap = null, wizStartCenter = null, wizStartZoom = null;
 
   function blankWiz() {
@@ -680,7 +776,7 @@
     renderWizPhotos();
     renderWizDetails();
     $('#wizDate').innerHTML = '';
-    $('#wizDate').appendChild(dateChooser(wiz.date, function (v) { wiz.date = v; }));
+    $('#wizDate').appendChild(dateChooser(wiz.date, function (v) { wiz.date = v; }, function () { wizGuide.answered(4); }));
     wizGuide = makeGuide($$('#wizard .guide-q'), wiz, wizNextLabel);
     setWizStep(wiz.step);
   }
@@ -698,6 +794,9 @@
   }
 
   function wizNextLabel() {
+    var waiting = !!pickLocating && wiz.step === 1;
+    $('#wizNext').disabled = waiting;
+    if (waiting) { $('#wizNext').textContent = t('map.locating'); return; }
     $('#wizNext').textContent = wiz.step === 3 ? (wizGuide && !wizGuide.isLast() ? t('common.next') : t('common.save'))
       : wiz.step === 2 && !wiz.photos.length ? t('common.skip') : t('common.next');
   }
@@ -800,8 +899,28 @@
     handlePhotoInput(this, function (id) { wiz.photos.push(id); renderWizPhotos(); setWizStep(wiz.step); });
   });
 
-  $('#btnPickLocate').addEventListener('click', function () { locateInto(ensurePickMap(), null); });
-  $('#btnPickLocate2').addEventListener('click', function () { locateInto(ensurePickMap(), null); });
+  /* Finding the position takes a few seconds. "Next" waits for it — otherwise
+     the box would be saved wherever the map happened to be before. Moving the
+     map by hand means he does not want to wait any longer. */
+  function pickLocate() {
+    var mine = pickLocating = {};
+    wizNextLabel();
+    locateInto(ensurePickMap(), function () { return pickLocating === mine; }).then(function () {
+      if (pickLocating === mine) stopPickLocate();
+    });
+  }
+  function stopPickLocate() { pickLocating = null; wizNextLabel(); }
+  $('#btnPickLocate').addEventListener('click', pickLocate);
+  $('#btnPickLocate2').addEventListener('click', pickLocate);
+  $('#pickMap').addEventListener('pointerdown', function () { if (pickLocating) stopPickLocate(); });
+
+  /* the place under the pin is taken over, unless it is plainly not meant */
+  function confirmPlace(c) {
+    if (MiniMap.distance(c, GERMANY) < 5) { toast(t('map.moveFirst')); return Promise.resolve(false); }
+    var near = Store.data.houses.filter(function (h) { return MiniMap.distance(c, h) < 2; })[0];
+    if (!near) return Promise.resolve(true);
+    return confirmAsk(t('map.sameSpot', { name: houseLabel(near) }), t('map.sameYes'), t('map.sameNo'));
+  }
 
   $('#wizBack').addEventListener('click', function () {
     if (wiz.step === 3 && wiz.q > 0) { wizGuide.back(); return; }
@@ -810,9 +929,13 @@
   $('#wizNext').addEventListener('click', function () {
     if (wiz.step === 1) {
       var c = ensurePickMap().getCenter();
-      wiz.lat = c.lat; wiz.lng = c.lng;
-      Store.settings.lastCenter = c; Store.save();
-      setWizStep(2);
+      var w = wiz;
+      confirmPlace(c).then(function (ok) {
+        if (!ok || w !== wiz || wiz.step !== 1) return;
+        wiz.lat = c.lat; wiz.lng = c.lng;
+        Store.settings.lastCenter = c; Store.save();
+        setWizStep(2);
+      });
       return;
     }
     if (wiz.step === 2) { setWizStep(3); return; }

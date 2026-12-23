@@ -14,7 +14,7 @@ phone first, and on a tablet or computer too.
 
 | | |
 |---|---|
-| 🗺️ **Map** | Every bird house is a pin on the map. Pin colour shows how the box is doing: green = good, yellow = needs a repair, red = broken, grey = not sure. Tap a pin to open it. There is a satellite view, which makes finding a particular tree much easier. |
+| 🗺️ **Map** | Every bird house is a pin on the map. Pin colour shows how the box is doing: green = good, yellow = needs a repair, red = broken, grey = not sure. Tap a pin to open it. Boxes close together share one pin with their number on it; tapping it goes closer, or lists them if they hang in the same place. There is a satellite view, which makes finding a particular tree much easier. |
 | ➕ **Adding one** | Move the map under the pin → take a photo → five short questions, **one at a time**: answering one slides the next into view → done. |
 | 📷 **Photos** | Photos of the tree, taken straight from the phone camera. Several per bird house. They are shrunk down before being saved so the phone does not fill up. |
 | 🖼️ **Photo shelf** | A whole tab of its own. Walk round and photograph as many trees as you like — from the camera, or picked out of the phone's own pictures — without deciding anything. Each waiting photo is then shown large with one green button: *put this with a nest box*. Pick the box from a list, or turn the photo straight into a **new** nest box. A small number on the tab says how many are still waiting; nothing is ever thrown away by accident, and the waiting photos go into the backup like everything else. |
