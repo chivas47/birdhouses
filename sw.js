@@ -1,7 +1,7 @@
 /* Service worker: keeps the app usable without internet.
    Map pictures are cached as they are looked at, so places you
    have already visited still show up when you are offline. */
-var VERSION = 'v9';        /* the app's own files */
+var VERSION = 'v10';        /* the app's own files */
 var TILE_VERSION = 'v2';   /* map pictures already saved survive an app update */
 var SHELL = 'birdhouses-shell-' + VERSION;
 var TILES = 'birdhouses-tiles-' + TILE_VERSION;
@@ -28,7 +28,9 @@ self.addEventListener('install', function (e) {
   e.waitUntil(
     caches.open(SHELL).then(function (c) {
       return Promise.all(SHELL_FILES.map(function (f) {
-        return c.add(f).catch(function () { /* one missing file must not fail the install */ });
+        /* past the browser's own cache: it can hold files up to ten minutes old,
+           and those would then be kept here as if they were the new version */
+        return c.add(new Request(f, { cache: 'reload' })).catch(function () { /* one missing file must not fail the install */ });
       }));
     }).then(function () { return self.skipWaiting(); })
   );

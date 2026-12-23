@@ -369,14 +369,53 @@
     return grid;
   }
 
+  /* "esche" typed by hand is the Esche on the list; a tree typed for another
+     box keeps the spelling it had there */
+  function knownTree(name) {
+    var lc = (name || '').trim().toLowerCase();
+    if (!lc) return '';
+    var all = Store.TREES.concat(ownTrees());
+    for (var i = 0; i < all.length; i++) {
+      if (all[i] === name || treeLabel(all[i]).toLowerCase() === lc) return all[i];
+    }
+    return name.trim();
+  }
+
+  /* trees he has typed in before, each once */
+  function ownTrees() {
+    var seen = {}, out = [];
+    Store.TREES.forEach(function (k) { seen[k] = seen[treeLabel(k).toLowerCase()] = true; });
+    Store.data.houses.forEach(function (h) {
+      var v = (h.tree || '').trim(), lc = v.toLowerCase();
+      if (v && !seen[v] && !seen[lc]) { seen[lc] = true; out.push(v); }
+    });
+    return out;
+  }
+
+  /* onPick(tree, typing) — typing means there may be more to come, so the
+     form should not move on yet */
   function treeChoices(current, onPick) {
+    var box = el('div');
     var grid = el('div', 'choice-grid cols-2');
-    var list = Store.TREES.slice();
-    /* a tree typed in before ("Eiche") is matched to its button where it can be */
-    var lc = (current || '').trim().toLowerCase();
-    list.forEach(function (k) { if (lc && t('tree.' + k).toLowerCase() === lc) current = k; });
-    /* one that cannot keeps its own button, so it is not lost */
-    if (current && list.indexOf(current) < 0) list.unshift(current);
+    current = knownTree(current);
+    var list = Store.TREES.filter(function (k) { return k !== 'other'; }).concat(ownTrees());
+    if (current && current !== 'other' && list.indexOf(current) < 0) list.push(current);
+    list.push('other');
+
+    var own = el('div', 'own-tree');
+    own.appendChild(el('p', 'q-help', t('tree.which')));
+    var input = el('input', 'input input-big');
+    input.type = 'text';
+    input.maxLength = 30;
+    input.autocomplete = 'off';
+    input.setAttribute('autocapitalize', 'words');
+    input.setAttribute('enterkeyhint', 'done');
+    input.setAttribute('aria-label', t('tree.which'));
+    input.addEventListener('input', function () { onPick(knownTree(this.value) || 'other', true); });
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') this.blur(); });
+    own.appendChild(input);
+    own.hidden = current !== 'other';
+
     list.forEach(function (v) {
       var b = el('button', 'choice');
       b.type = 'button';
@@ -385,12 +424,23 @@
       b.appendChild(el('span', 'tick', '✓'));
       b.addEventListener('click', function () {
         /* tapping the chosen one again clears it */
-        if (b.getAttribute('aria-pressed') === 'true') { b.setAttribute('aria-pressed', 'false'); onPick(''); return; }
-        pressOnly(grid, b); onPick(v);
+        if (b.getAttribute('aria-pressed') === 'true') {
+          b.setAttribute('aria-pressed', 'false');
+          own.hidden = true;
+          onPick('');
+          return;
+        }
+        pressOnly(grid, b);
+        own.hidden = v !== 'other';
+        input.value = '';
+        onPick(v, v === 'other');
+        if (v === 'other') { input.focus(); own.scrollIntoView({ block: 'center' }); }
       });
       grid.appendChild(b);
     });
-    return grid;
+    box.appendChild(grid);
+    box.appendChild(own);
+    return box;
   }
 
   function isoDate(y, m, d) { return y + '-' + (m < 10 ? '0' : '') + m + '-' + (d < 10 ? '0' : '') + d; }
@@ -574,6 +624,7 @@
     $('#topbarTitle').textContent = t(titles[name] || 'app.name');
 
     /* every visit to the map starts with all the boxes in sight */
+    if (name === 'map' && reloadIfUpdated()) return;
     if (name === 'map') { ensureMainMap(); refreshMarkers(); showAllHouses(); }
     if (name === 'houses') renderHouseList();
     if (name === 'gallery') renderGallery();
@@ -890,7 +941,7 @@
     $('#wizHole').innerHTML = '';
     $('#wizHole').appendChild(holeChoices(wiz.hole, function (v) { wiz.hole = v; upd(); wizGuide.answered(1); }));
     $('#wizTree').innerHTML = '';
-    $('#wizTree').appendChild(treeChoices(wiz.tree, function (v) { wiz.tree = v; if (v) wizGuide.answered(2); }));
+    $('#wizTree').appendChild(treeChoices(wiz.tree, function (v, typing) { wiz.tree = v; if (v && !typing) wizGuide.answered(2); }));
     upd();
   }
 
@@ -1914,7 +1965,7 @@
     var rHole = row(t('house.hole'), function () { return holeLabel(d.hole) || t('hole.unknown'); },
       holeChoices(d.hole, function (v) { d.hole = v; shut(rHole); }));
     var rTree = row(t('house.tree'), function () { return treeLabel(d.tree); },
-      treeChoices(d.tree, function (v) { d.tree = v; shut(rTree); }));
+      treeChoices(d.tree, function (v, typing) { d.tree = v; if (typing) rTree.sync(); else shut(rTree); }));
     var rDate = row(t('house.placed'), function () { return fmtDate(d.placedOn); },
       dateChooser(d.placedOn, function (v) { d.placedOn = v; rDate.sync(); }, function () { shut(rDate); }));
     var rCond = row(t('house.condition'), function () { return t(CONDITION_LABEL[d.condition] || 'cond.unknown'); },
@@ -2403,6 +2454,18 @@
     refreshMarkers();
   }
 
+  /* A new version is shown as soon as nothing can be lost by it: on the map,
+     with no page, question or half-filled form open. Otherwise it waits for the
+     next visit to the map. */
+  var updateReady = false;
+  function reloadIfUpdated() {
+    if (!updateReady || currentView !== 'map' || stack.length || !$('#confirm').hidden ||
+        !$('#lightbox').hidden || (wiz && (wiz.step === 2 || wiz.step === 3))) return false;
+    updateReady = false;
+    location.reload();
+    return true;
+  }
+
   function boot() {
     Store.load();
 
@@ -2421,7 +2484,18 @@
     setTimeout(function () { Photos.pruneOrphans(allPhotoIds()); }, 4000);
 
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
-      navigator.serviceWorker.register('./sw.js').catch(function () { /* fine without it */ });
+      var hadOne = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!hadOne) { hadOne = true; return; }     /* the very first install is no update */
+        updateReady = true;
+        reloadIfUpdated();
+      });
+      navigator.serviceWorker.register('./sw.js').then(function (reg) {
+        /* an app left open for days would otherwise never look for a new version */
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') reg.update().catch(function () {});
+        });
+      }).catch(function () { /* fine without it */ });
     }
   }
 
